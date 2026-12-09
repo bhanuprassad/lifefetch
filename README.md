@@ -20,7 +20,7 @@ brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/
 
 **Prebuilt Linux `x86_64` Binary (`v0.1.0`):**
 ```bash
-curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.1.0/lifefetch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.1.0/lifefetch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
 ```
 
 ---
