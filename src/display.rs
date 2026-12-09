@@ -1,0 +1,608 @@
+use crate::capabilities::CapabilitiesReport;
+use crate::date::format_months_duration;
+use crate::lifecycle::{LifeStatus, LifecycleReport};
+use crate::probe::SystemHardware;
+
+pub struct Palette {
+    pub accent: &'static str,
+    pub bold: &'static str,
+    pub dim: &'static str,
+    pub status: &'static str,
+    pub green: &'static str,
+    pub yellow: &'static str,
+    pub red: &'static str,
+    pub magenta: &'static str,
+    pub reset: &'static str,
+}
+
+impl Palette {
+    pub fn new(no_color: bool, status: LifeStatus) -> Self {
+        if no_color {
+            return Self {
+                accent: "",
+                bold: "",
+                dim: "",
+                status: "",
+                green: "",
+                yellow: "",
+                red: "",
+                magenta: "",
+                reset: "",
+            };
+        }
+        let status_color = match status {
+            LifeStatus::Healthy => "\x1b[1;32m",
+            LifeStatus::Aging => "\x1b[1;33m",
+            LifeStatus::NearEol | LifeStatus::PastEol => "\x1b[1;31m",
+        };
+        Self {
+            accent: "\x1b[1;36m",
+            bold: "\x1b[1m",
+            dim: "\x1b[2m",
+            status: status_color,
+            green: "\x1b[1;32m",
+            yellow: "\x1b[1;33m",
+            red: "\x1b[1;31m",
+            magenta: "\x1b[1;35m",
+            reset: "\x1b[0m",
+        }
+    }
+}
+
+const GAMING_LOGO: [&str; 16] = [
+    r"      ╔═══════════════╗      ",
+    r"    ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗    ",
+    r"   ╔╝   █  ▄▄   ▄▄  █   ╚╗   ",
+    r"   ║    █  ▀▀   ▀▀  █    ║   ",
+    r"   ║  ╔═╩═══════════╩═╗  ║   ",
+    r"   ║  ║  ♥  LIFE  ♥   ║  ║   ",
+    r"   ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║   ",
+    r"   ║  ║   ▀   ▀   ▀   ║  ║   ",
+    r"   ║  ╚═╦═══════════╦═╝  ║   ",
+    r"   ║   ╔╩═══════════╩╗   ║   ",
+    r"   ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝   ",
+    r"    ╚═╗╚═════════════╝╔═╝    ",
+    r"      ╚═══════════════╝      ",
+    r"       [ HARDWARE HUD ]      ",
+    r"                             ",
+    r"                             ",
+];
+
+const CLASSIC_LOGO: [&str; 15] = [
+    r"       .-------------.       ",
+    r"      /  .--.   .--.  \      ",
+    r"     |  |    \_/    |  |     ",
+    r"   .-+--+-----------+--+-.   ",
+    r"  |  |  _  _  _  _  _  |  |  ",
+    r"  |  | | || || || || | |  |  ",
+    r"  |  | |_||_||_||_||_| |  |  ",
+    r"  |  |   LIFE  FETCH   |  |  ",
+    r"  |  |  /\    /\    /\ |  |  ",
+    r"  |  | /  \__/  \__/  \|  |  ",
+    r"   '-+--+-----------+--+-'   ",
+    r"     |  |  o  o  o  |  |     ",
+    r"      \  '--'   '--'  /      ",
+    r"       '-------------'       ",
+    r"         HARDWARE EOL        ",
+];
+
+pub fn render_gaming(
+    hw: &SystemHardware,
+    report: &LifecycleReport,
+    caps: Option<&CapabilitiesReport>,
+    no_color: bool,
+    verbose: bool,
+) -> String {
+    let pal = Palette::new(no_color, report.status);
+    let mut info: Vec<String> = Vec::new();
+
+    // Header
+    info.push(format!(
+        "{}{}@{}{}  {}[LVL {} • {}]{}",
+        pal.accent,
+        hw.username,
+        hw.hostname,
+        pal.reset,
+        pal.magenta,
+        report.level,
+        report.rpg_class,
+        pal.reset
+    ));
+    info.push(format!("{}══════════════════════════════════════════════{}", pal.dim, pal.reset));
+
+    // System Vitals
+    info.push(kv(&pal, "OS", &format!("{} ({})", hw.os_name, hw.arch)));
+    info.push(kv(&pal, "Rig", &format_host_label(hw)));
+    info.push(kv(
+        &pal,
+        "CPU",
+        &format!("{} ({}C/{}T)", hw.cpu_model, hw.cpu_cores, hw.cpu_threads),
+    ));
+    if let Some(gpu) = hw.gpus.first() {
+        info.push(kv(&pal, "GPU", gpu));
+    }
+
+    let mem_used_gb = (hw.mem_total_mb.saturating_sub(hw.mem_available_mb)) as f64 / 1024.0;
+    let mem_tot_gb = hw.mem_total_mb as f64 / 1024.0;
+    let mem_pct = if hw.mem_total_mb > 0 {
+        (mem_used_gb / mem_tot_gb) * 100.0
+    } else {
+        0.0
+    };
+    info.push(kv(
+        &pal,
+        "RAM",
+        &format!(
+            "{} {:.1}/{:.1} GiB",
+            render_mini_bar(mem_pct, 10, &pal, false),
+            mem_used_gb,
+            mem_tot_gb
+        ),
+    ));
+
+    if !hw.storage.is_empty() {
+        let total_gb: u64 = hw.storage.iter().map(|d| d.size_gb).sum();
+        let summary = if hw.storage.len() == 1 {
+            format!("{} ({} GB)", hw.storage[0].model, hw.storage[0].size_gb)
+        } else {
+            format!("{} drives ({} GB total)", hw.storage.len(), total_gb)
+        };
+        info.push(kv(&pal, "Storage", &summary));
+    }
+
+    // Omarchy-inspired Power & Battery Telemetry
+    if let Some(power_line) = format_power_telemetry(hw) {
+        info.push(kv(&pal, "Power", &power_line));
+    }
+
+    info.push(kv(&pal, "Uptime", &format_uptime(hw.uptime_secs)));
+
+    // Gaming HP & Lifecycle HUD
+    info.push(String::new());
+    info.push(format!("{}══[ HARDWARE HP & EOL ]═══════════════════════{}", pal.accent, pal.reset));
+
+    let hearts = render_hearts(report.remaining_pct, 10, &pal);
+    let hp_now = report.remaining_months.max(0);
+    let status_tag = match report.status {
+        LifeStatus::Healthy => "HEALTHY",
+        LifeStatus::Aging => "AGING",
+        LifeStatus::NearEol => "CRITICAL",
+        LifeStatus::PastEol => "EXPIRED",
+    };
+    info.push(kv(
+        &pal,
+        "HP",
+        &format!(
+            "{} {}{}/{} MOS ({:.0}%) [{}]{}",
+            hearts, pal.status, hp_now, report.total_months, report.remaining_pct, status_tag, pal.reset
+        ),
+    ));
+
+    let rem_str = if report.remaining_months > 0 {
+        format!("{} left", format_months_duration(report.remaining_months))
+    } else {
+        format!("expired {} ago", format_months_duration(report.remaining_months))
+    };
+    info.push(kv(
+        &pal,
+        "Timeline",
+        &format!(
+            "Born {} ({} old) → EOL {} ({})",
+            report.platform_birth.format_ym(),
+            format_months_duration(report.platform_age_months),
+            report.system_eol.format_ym(),
+            rem_str
+        ),
+    ));
+    info.push(kv(&pal, "Limiter", &report.bottleneck));
+
+    if !report.buffs.is_empty() {
+        let joined = report
+            .buffs
+            .iter()
+            .map(|b| format!("{}+ {}{}", pal.green, b, pal.reset))
+            .collect::<Vec<_>>()
+            .join("  ");
+        info.push(kv(&pal, "Buffs", &joined));
+    }
+
+    if !report.debuffs.is_empty() {
+        let joined = report
+            .debuffs
+            .iter()
+            .map(|d| format!("{}! {}{}", pal.red, d, pal.reset))
+            .collect::<Vec<_>>()
+            .join("  ");
+        info.push(kv(&pal, "Debuffs", &joined));
+    }
+
+    if verbose {
+        info.push(String::new());
+        info.push(format!("{}══[ COMPONENT HP ]════════════════════════════{}", pal.accent, pal.reset));
+        for c in &report.components {
+            let bar = render_mini_bar(c.remaining_pct, 10, &pal, true);
+            let rem = if c.remaining_months > 0 {
+                format!("{} left", format_months_duration(c.remaining_months))
+            } else {
+                format!("expired {} ago", format_months_duration(c.remaining_months))
+            };
+            info.push(kv(
+                &pal,
+                &c.name,
+                &format!("{} {:>3.0}% | EOL {} | {}", bar, c.remaining_pct, c.eol_date.format_ym(), rem),
+            ));
+        }
+    }
+
+    if let Some(c) = caps {
+        info.push(String::new());
+        info.push(format!("{}══[ CAPABILITIES: GAMING & LOCAL AI ]═════════{}", pal.accent, pal.reset));
+        let g_bar = render_mini_bar(c.gaming_score as f64, 10, &pal, true);
+        info.push(kv(
+            &pal,
+            "Gaming",
+            &format!("{} {} ({}/100)", g_bar, c.gaming_tier, c.gaming_score),
+        ));
+        info.push(kv(&pal, "Rig Specs", &c.gaming_summary));
+        info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
+        info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
+        info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
+        info.push(kv(&pal, "Models", &c.recommended_models));
+    }
+
+    if !no_color {
+        info.push(String::new());
+        info.push(color_swatches());
+    }
+
+    join_columns(&GAMING_LOGO, &info, pal.status, pal.reset)
+}
+
+pub fn render_classic(
+    hw: &SystemHardware,
+    report: &LifecycleReport,
+    caps: Option<&CapabilitiesReport>,
+    no_color: bool,
+    verbose: bool,
+) -> String {
+    let pal = Palette::new(no_color, report.status);
+    let mut info: Vec<String> = Vec::new();
+
+    let header = format!("{}{}@{}{}", pal.accent, hw.username, hw.hostname, pal.reset);
+    let sep_len = hw.username.len() + 1 + hw.hostname.len();
+    info.push(header);
+    info.push(format!("{}{}{}", pal.dim, "-".repeat(sep_len), pal.reset));
+
+    info.push(kv(&pal, "OS", &format!("{} ({})", hw.os_name, hw.arch)));
+    info.push(kv(&pal, "Kernel", &hw.kernel));
+    info.push(kv(&pal, "Host", &format_host_label(hw)));
+
+    if let Some(bios_d) = hw.bios_date {
+        let bios_str = if hw.bios_version.is_empty() {
+            bios_d.format_iso()
+        } else {
+            format!("{} ({})", hw.bios_version, bios_d.format_iso())
+        };
+        info.push(kv(&pal, "BIOS", &bios_str));
+    }
+
+    info.push(kv(
+        &pal,
+        "CPU",
+        &format!("{} ({}C/{}T)", hw.cpu_model, hw.cpu_cores, hw.cpu_threads),
+    ));
+
+    if let Some(gpu) = hw.gpus.first() {
+        info.push(kv(&pal, "GPU", gpu));
+    }
+
+    let mem_used_gb = (hw.mem_total_mb.saturating_sub(hw.mem_available_mb)) as f64 / 1024.0;
+    let mem_tot_gb = hw.mem_total_mb as f64 / 1024.0;
+    info.push(kv(&pal, "Memory", &format!("{:.1} GiB / {:.1} GiB", mem_used_gb, mem_tot_gb)));
+
+    if !hw.storage.is_empty() {
+        let total_gb: u64 = hw.storage.iter().map(|d| d.size_gb).sum();
+        let summary = if hw.storage.len() == 1 {
+            format!("{} ({} GB)", hw.storage[0].model, hw.storage[0].size_gb)
+        } else {
+            format!("{} drives ({} GB total)", hw.storage.len(), total_gb)
+        };
+        info.push(kv(&pal, "Storage", &summary));
+    }
+
+    if let Some(power_line) = format_power_telemetry(hw) {
+        info.push(kv(&pal, "Power", &power_line));
+    }
+
+    info.push(kv(&pal, "Uptime", &format_uptime(hw.uptime_secs)));
+
+    info.push(String::new());
+    info.push(format!("{}Hardware Lifecycle{}", pal.accent, pal.reset));
+    info.push(kv(
+        &pal,
+        "Est. Born",
+        &format!(
+            "{} ({} old)",
+            report.platform_birth.format_ym(),
+            format_months_duration(report.platform_age_months)
+        ),
+    ));
+    info.push(kv(&pal, "System EOL", &report.system_eol.format_ym()));
+
+    let rem_str = if report.remaining_months > 0 {
+        format!(
+            "{}{} remaining ({}){}",
+            pal.status,
+            format_months_duration(report.remaining_months),
+            report.status.as_str(),
+            pal.reset
+        )
+    } else {
+        format!(
+            "{}Expired {} ago ({}){}",
+            pal.status,
+            format_months_duration(report.remaining_months),
+            report.status.as_str(),
+            pal.reset
+        )
+    };
+    info.push(kv(&pal, "Remaining", &rem_str));
+
+    let bar = render_mini_bar(report.remaining_pct, 18, &pal, true);
+    info.push(kv(&pal, "Life Left", &format!("{} {:.0}%", bar, report.remaining_pct)));
+    info.push(kv(&pal, "Bottleneck", &report.bottleneck));
+
+    if verbose {
+        info.push(String::new());
+        info.push(format!("{}Component Breakdown{}", pal.accent, pal.reset));
+        for c in &report.components {
+            let rem = if c.remaining_months > 0 {
+                format!("{} left", format_months_duration(c.remaining_months))
+            } else {
+                format!("expired {} ago", format_months_duration(c.remaining_months))
+            };
+            info.push(kv(
+                &pal,
+                &c.name,
+                &format!("EOL {} | {} | {}", c.eol_date.format_ym(), rem, c.note),
+            ));
+        }
+    }
+
+    if let Some(c) = caps {
+        info.push(String::new());
+        info.push(format!("{}Gaming & Local AI Capabilities{}", pal.accent, pal.reset));
+        info.push(kv(&pal, "Gaming", &format!("{} ({}/100)", c.gaming_tier, c.gaming_score)));
+        info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
+        info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
+        info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
+        info.push(kv(&pal, "Models", &c.recommended_models));
+    }
+
+    if !no_color {
+        info.push(String::new());
+        info.push(color_swatches());
+    }
+
+    join_columns(&CLASSIC_LOGO, &info, pal.status, pal.reset)
+}
+
+fn join_columns(logo: &[&str], info: &[String], logo_color: &str, reset: &str) -> String {
+    let max_lines = logo.len().max(info.len());
+    let mut out = String::new();
+    out.push('\n');
+    for i in 0..max_lines {
+        let left = if i < logo.len() {
+            format!("{}{}{}", logo_color, logo[i], reset)
+        } else {
+            " ".repeat(29)
+        };
+        let right = info.get(i).map(|s| s.as_str()).unwrap_or("");
+        out.push_str(&format!(" {}   {}\n", left, right));
+    }
+    out.push('\n');
+    out
+}
+
+fn format_host_label(hw: &SystemHardware) -> String {
+    match (hw.vendor.is_empty(), hw.product_name.is_empty()) {
+        (false, false) => {
+            if hw.product_name.to_lowercase().starts_with(&hw.vendor.to_lowercase()) {
+                format!("{} ({})", hw.product_name, hw.chassis.as_str())
+            } else {
+                format!("{} {} ({})", hw.vendor, hw.product_name, hw.chassis.as_str())
+            }
+        }
+        (true, false) => format!("{} ({})", hw.product_name, hw.chassis.as_str()),
+        _ => hw.chassis.as_str().to_string(),
+    }
+}
+
+fn format_power_telemetry(hw: &SystemHardware) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(bat) = hw.batteries.first() {
+        let cap = bat.capacity_pct.map(|c| format!("{}% ", c)).unwrap_or_default();
+        parts.push(format!("{}{}", cap, bat.status));
+        if let Some(w) = bat.power_watts {
+            parts.push(format!("{:.1}W", w));
+        }
+        if let Some(mins) = bat.time_remaining_mins {
+            parts.push(format!("{}h {}m left", mins / 60, mins % 60));
+        }
+        parts.push(format!("{:.0}% health", bat.health_pct));
+        if let Some(cyc) = bat.cycle_count {
+            parts.push(format!("{} cycles", cyc));
+        }
+        if let Some(lim) = bat.charge_limit_pct {
+            parts.push(format!("{}% cap", lim));
+        }
+    }
+    if let Some(prof) = &hw.power_profile {
+        parts.push(format!("profile: {}", prof));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" • "))
+    }
+}
+
+fn kv(pal: &Palette, key: &str, val: &str) -> String {
+    format!("{}{}:{}{} {}", pal.accent, key, pal.reset, pal.bold, val) + pal.reset
+}
+
+fn render_hearts(pct: f64, count: usize, pal: &Palette) -> String {
+    let filled = ((pct / 100.0) * count as f64).round().clamp(0.0, count as f64) as usize;
+    let empty = count - filled;
+    format!(
+        "[{}{}{}{}{}]",
+        pal.status,
+        "♥".repeat(filled),
+        pal.dim,
+        "♡".repeat(empty),
+        pal.reset
+    )
+}
+
+fn render_mini_bar(pct: f64, width: usize, pal: &Palette, life_mode: bool) -> String {
+    let filled = ((pct / 100.0) * width as f64).round().clamp(0.0, width as f64) as usize;
+    let empty = width - filled;
+    let bar_color = if life_mode {
+        if pct > 35.0 {
+            pal.green
+        } else if pct >= 15.0 {
+            pal.yellow
+        } else {
+            pal.red
+        }
+    } else {
+        pal.accent
+    };
+    format!(
+        "[{}{}{}{}{}]",
+        bar_color,
+        "█".repeat(filled),
+        pal.dim,
+        "░".repeat(empty),
+        pal.reset
+    )
+}
+
+fn format_uptime(secs: u64) -> String {
+    let days = secs / 86_400;
+    let hours = (secs % 86_400) / 3_600;
+    let mins = (secs % 3_600) / 60;
+    if days > 0 {
+        format!("{}d {}h {}m", days, hours, mins)
+    } else if hours > 0 {
+        format!("{}h {}m", hours, mins)
+    } else {
+        format!("{}m", mins)
+    }
+}
+
+fn color_swatches() -> String {
+    let mut s = String::new();
+    for code in 40..=47 {
+        s.push_str(&format!("\x1b[{}m   \x1b[0m", code));
+    }
+    s
+}
+
+pub fn render_json(
+    hw: &SystemHardware,
+    report: &LifecycleReport,
+    caps: Option<&CapabilitiesReport>,
+) -> String {
+    let comps: Vec<String> = report
+        .components
+        .iter()
+        .map(|c| {
+            format!(
+                r#"    {{ "name": "{}", "born": "{}", "eol": "{}", "remaining_months": {}, "remaining_pct": {:.1}, "note": "{}" }}"#,
+                esc(&c.name),
+                c.birth_date.format_iso(),
+                c.eol_date.format_iso(),
+                c.remaining_months,
+                c.remaining_pct,
+                esc(&c.note)
+            )
+        })
+        .collect();
+
+    let caps_json = if let Some(c) = caps {
+        format!(
+            r#",
+  "capabilities": {{
+    "gaming_tier": "{}",
+    "gaming_score": {},
+    "gaming_summary": "{}",
+    "ai_tier": "{}",
+    "ai_backend": "{}",
+    "vram_gb": {},
+    "max_gpu_llm": "{}",
+    "max_hybrid_llm": "{}",
+    "recommended_models": "{}"
+  }}"#,
+            esc(&c.gaming_tier),
+            c.gaming_score,
+            esc(&c.gaming_summary),
+            esc(&c.ai_tier),
+            esc(&c.ai_backend),
+            c.vram_gb
+                .map(|v| format!("{:.1}", v))
+                .unwrap_or_else(|| "null".to_string()),
+            esc(&c.max_gpu_llm),
+            esc(&c.max_hybrid_llm),
+            esc(&c.recommended_models)
+        )
+    } else {
+        String::new()
+    };
+
+    format!(
+        r#"{{
+  "host": "{}@{}",
+  "os": "{}",
+  "chassis": "{}",
+  "rpg_class": "{}",
+  "level": {},
+  "cpu": "{}",
+  "power_profile": {},
+  "platform_born": "{}",
+  "platform_age_months": {},
+  "system_eol": "{}",
+  "remaining_months": {},
+  "remaining_pct": {:.1},
+  "status": "{}",
+  "bottleneck": "{}",
+  "components": [
+{}
+  ]{}
+}}"#,
+        esc(&hw.username),
+        esc(&hw.hostname),
+        esc(&hw.os_name),
+        hw.chassis.as_str(),
+        esc(&report.rpg_class),
+        report.level,
+        esc(&hw.cpu_model),
+        hw.power_profile
+            .as_ref()
+            .map(|p| format!("\"{}\"", esc(p)))
+            .unwrap_or_else(|| "null".to_string()),
+        report.platform_birth.format_iso(),
+        report.platform_age_months,
+        report.system_eol.format_iso(),
+        report.remaining_months,
+        report.remaining_pct,
+        report.status.as_str(),
+        esc(&report.bottleneck),
+        comps.join(",\n"),
+        caps_json
+    )
+}
+
+fn esc(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
