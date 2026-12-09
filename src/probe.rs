@@ -677,7 +677,10 @@ fn parse_macos_ioreg_battery(txt: &str) -> Option<BatteryInfo> {
             let key = k.trim().trim_matches('"');
             let val = v.trim();
             match key {
-                "AppleRawMaxCapacity" | "MaxCapacity" if max_cap.is_none() => {
+                "AppleRawMaxCapacity" => {
+                    max_cap = val.parse().ok();
+                }
+                "MaxCapacity" if max_cap.is_none() => {
                     max_cap = val.parse().ok();
                 }
                 "DesignCapacity" => design_cap = val.parse().ok(),

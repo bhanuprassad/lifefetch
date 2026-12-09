@@ -2,6 +2,27 @@
 
 A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust that inspects your system's hardware (Linux & macOS), estimates its End-of-Life (EOL), calculates remaining hardware lifespan, and evaluates **Gaming** & **Local AI/LLM** capabilities.
 
+![Lifefetch Gaming HUD & Capabilities Demo on Desktop GPU](assets/demo.png)
+
+---
+
+## One-Line Install
+
+**Cargo (Linux & macOS):**
+```bash
+cargo install --git https://github.com/bhanuprassad/lifefetch
+```
+
+**Homebrew (macOS & Linuxbrew):**
+```bash
+brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
+```
+
+**Prebuilt Linux `x86_64` Binary (`v0.1.0`):**
+```bash
+curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.1.0/lifefetch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+```
+
 ---
 
 ## Demo
@@ -175,6 +196,18 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
 
 ---
 
+## How the EOL Estimate Works
+
+`lifefetch` produces a **heuristic estimate** of useful hardware life—not a manufacturer warranty date or a SMART failure prediction.
+
+- **Platform Birth Date**: Matches your CPU model string against a built-in generation launch-date table (AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, Apple M1–M5) and cross-checks it against your SMBIOS/DMI `bios_date` (taking the earlier date so BIOS updates don't make older hardware look brand new).
+- **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **7 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM).
+- **Storage**: Rated at **6 years** (NVMe/SSD) or **5 years** (HDD), anchored to platform birth because rootless probing does not invoke `smartctl` for drive power-on hours.
+- **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
+- **Gaming & Local AI (`--caps`)**: Estimates gaming tier and max quantized (`Q4_K_M` / `Q8`) local LLM size from detected GPU VRAM (or ~70% of unified RAM on Apple Silicon) and system RAM.
+
+---
+
 ## Installation
 
 ### Build from Source (Linux & macOS)
@@ -190,10 +223,4 @@ Or install onto your `PATH` with Cargo:
 
 ```bash
 cargo install --path .
-```
-
-### Homebrew (macOS & Linuxbrew)
-
-```bash
-brew install --build-from-source ./Formula/lifefetch.rb
 ```
