@@ -9,6 +9,7 @@ license=('MIT')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo')
 optdepends=('pciutils: GPU model detection via lspci')
+options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('fadbbac5b5020416a716107d306709c87e6252912c795a96851953b1cfcd94e2')
 

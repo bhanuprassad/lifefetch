@@ -23,6 +23,17 @@ brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.1.0/lifefetch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
 ```
 
+**Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
+```bash
+mkdir -p /tmp/lifefetch-bin && cd /tmp/lifefetch-bin && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur-bin/PKGBUILD -o PKGBUILD && makepkg -si
+```
+
+**Arch Linux / Omarchy (`lifefetch` — build from source):**
+```bash
+mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur/PKGBUILD -o PKGBUILD && makepkg -si
+```
+*(If `makepkg -si` hits mirror 404s while fetching `cargo`/`rust`, sync your system packages first with `omarchy update` on Omarchy or `sudo pacman -Syu` on Arch.)*
+
 ---
 
 ## Demo

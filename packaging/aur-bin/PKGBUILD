@@ -1,0 +1,27 @@
+# Maintainer: Bhanu Pilleti <bhanuprassad@users.noreply.github.com>
+pkgname=lifefetch-bin
+_pkgname=lifefetch
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator (prebuilt binary)"
+arch=('x86_64')
+url="https://github.com/bhanuprassad/lifefetch"
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+optdepends=('pciutils: GPU model detection via lspci')
+provides=('lifefetch')
+conflicts=('lifefetch')
+options=('!strip' '!debug')
+source=(
+  "$_pkgname-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/$_pkgname-v$pkgver-x86_64-unknown-linux-gnu.tar.gz"
+  "$_pkgname-LICENSE-$pkgver::https://raw.githubusercontent.com/bhanuprassad/$_pkgname/v$pkgver/LICENSE"
+)
+sha256sums=(
+  'f9ff4d50f15fbbaca56bb9b92bc472c3f054efcbd2bdbbbf609c7af6662e3c90'
+  'd46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8'
+)
+
+package() {
+  install -Dm755 "$srcdir/$_pkgname" "$pkgdir/usr/bin/$_pkgname"
+  install -Dm644 "$srcdir/$_pkgname-LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
