@@ -45,7 +45,12 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
 
 </details>
 
-### Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
+### Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
+
+![Lifefetch on Linux showing the color gaming HUD, component HP, and gaming/AI capabilities](assets/demo.png)
+
+<details>
+<summary>Text output</summary>
 
 ```text
        ╔═══════════════╗         bhanu@bheem  [LVL 6 • Heavy Battlestation]
@@ -77,6 +82,8 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
                                  Hybrid: Up to 70B (Q4 w/ CPU offload)
                                  Models: Qwen 2.5 32B • DeepSeek-R1 32B • Llama 3.1 8B • SDXL / Flux
 ```
+
+</details>
 
 ### Classic Neofetch Mode (`lifefetch --classic`)
 

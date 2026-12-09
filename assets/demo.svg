@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1112" height="720" viewBox="0 0 1112 720">
+  <rect width="1112" height="720" rx="12" fill="#11111b"/>
+  <rect x="1" y="1" width="1110" height="718" rx="11" fill="#1e1e2e" stroke="#313244" stroke-width="1.5"/>
+  <path d="M 1 12 Q 1 1 12 1 L 1100 1 Q 1111 1 1111 12 L 1111 36 L 1 36 Z" fill="#181825"/>
+  <circle cx="22" cy="19" r="6" fill="#f38ba8"/>
+  <circle cx="42" cy="19" r="6" fill="#f9e2af"/>
+  <circle cx="62" cy="19" r="6" fill="#a6e3a1"/>
+  <text x="556" y="23" text-anchor="middle" fill="#a6adc8" font-family="DejaVu Sans Mono" font-size="12" font-weight="bold">lifefetch — zsh</text>
+  <text x="24" y="70" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">~ %</text>
+  <text x="56.5" y="70" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">lifefetch --verbose --caps</text>
+  <text x="80.9" y="100" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╔═══════════════╗      </text>
+  <text x="292.3" y="100" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">bhanu@bheem</text>
+  <text x="398.0" y="100" fill="#cba6f7" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[LVL 6 • Heavy Battlestation]</text>
+  <text x="64.7" y="120" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗    </text>
+  <text x="292.3" y="120" fill="#6c7086" font-family="DejaVu Sans Mono" font-size="13.5">══════════════════════════════════════════════</text>
+  <text x="56.5" y="140" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╔╝   █  ▄▄   ▄▄  █   ╚╗   </text>
+  <text x="292.3" y="140" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">OS:</text>
+  <text x="324.8" y="140" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Pop!_OS 24.04 LTS (x86_64)</text>
+  <text x="56.5" y="160" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║    █  ▀▀   ▀▀  █    ║   </text>
+  <text x="292.3" y="160" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Rig:</text>
+  <text x="332.9" y="160" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Alienware Aurora Ryzen Edition (Desktop)</text>
+  <text x="56.5" y="180" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║  ╔═╩═══════════╩═╗  ║   </text>
+  <text x="292.3" y="180" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">CPU:</text>
+  <text x="332.9" y="180" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">AMD Ryzen 9 5950X 16-Core Processor (16C/32T)</text>
+  <text x="56.5" y="200" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║  ║  ♥  LIFE  ♥   ║  ║   </text>
+  <text x="292.3" y="200" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">GPU:</text>
+  <text x="332.9" y="200" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">NVIDIA Corporation GA102 [GeForce RTX 3090] (rev a1)</text>
+  <text x="56.5" y="220" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║   </text>
+  <text x="292.3" y="220" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">RAM:</text>
+  <text x="332.9" y="220" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[</text>
+  <text x="341.1" y="220" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">█████</text>
+  <text x="381.7" y="220" fill="#6c7086" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">░░░░░</text>
+  <text x="422.4" y="220" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">] 13.9/30.2 GiB</text>
+  <text x="56.5" y="240" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║  ║   ▀   ▀   ▀   ║  ║   </text>
+  <text x="292.3" y="240" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Storage:</text>
+  <text x="365.5" y="240" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">2 drives (5024 GB total)</text>
+  <text x="56.5" y="260" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║  ╚═╦═══════════╦═╝  ║   </text>
+  <text x="292.3" y="260" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Uptime:</text>
+  <text x="357.3" y="260" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">5d 5h 47m</text>
+  <text x="56.5" y="280" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">║   ╔╩═══════════╩╗   ║   </text>
+  <text x="56.5" y="300" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝   </text>
+  <text x="292.3" y="300" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">══[ HARDWARE HP &amp; EOL ]═══════════════════════</text>
+  <text x="64.7" y="320" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╚═╗╚═════════════╝╔═╝    </text>
+  <text x="292.3" y="320" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">HP:</text>
+  <text x="324.8" y="320" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[</text>
+  <text x="332.9" y="320" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">♥</text>
+  <text x="341.1" y="320" fill="#6c7086" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">♡♡♡♡♡♡♡♡♡</text>
+  <text x="414.2" y="320" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">] </text>
+  <text x="430.5" y="320" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">11/84 MOS (13%) [CRITICAL]</text>
+  <text x="80.9" y="340" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">╚═══════════════╝      </text>
+  <text x="292.3" y="340" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Timeline:</text>
+  <text x="373.6" y="340" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Born Nov 2020 (6y 1m old) → EOL Nov 2027 (11m left)</text>
+  <text x="89.0" y="360" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[ HARDWARE HUD ]      </text>
+  <text x="292.3" y="360" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Limiter:</text>
+  <text x="365.5" y="360" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Storage (expired 1m ago)</text>
+  <text x="292.3" y="380" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Buffs:</text>
+  <text x="349.2" y="380" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">+ Multi-Core Titan (16C/32T)</text>
+  <text x="593.1" y="380" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">+ High-RAM (30 GiB)</text>
+  <text x="763.8" y="380" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">+ All-Flash NVMe/SSD</text>
+  <text x="942.7" y="380" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">+ Fresh Firmware</text>
+  <text x="292.3" y="400" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Debuffs:</text>
+  <text x="365.5" y="400" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">! Storage Past Rated EOL</text>
+  <text x="576.8" y="400" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">! Low Platform HP (&lt;1y)</text>
+  <text x="292.3" y="440" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">══[ COMPONENT HP ]════════════════════════════</text>
+  <text x="292.3" y="460" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">CPU / Platform:</text>
+  <text x="422.4" y="460" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[</text>
+  <text x="430.5" y="460" fill="#f38ba8" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">█</text>
+  <text x="438.6" y="460" fill="#6c7086" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">░░░░░░░░░</text>
+  <text x="511.8" y="460" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">]  13% | EOL Nov 2027 | 11m left</text>
+  <text x="292.3" y="480" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Storage:</text>
+  <text x="365.5" y="480" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[</text>
+  <text x="373.6" y="480" fill="#6c7086" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">░░░░░░░░░░</text>
+  <text x="454.9" y="480" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">]   0% | EOL Nov 2026 | expired 1m ago</text>
+  <text x="292.3" y="520" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">══[ CAPABILITIES: GAMING &amp; LOCAL AI ]═════════</text>
+  <text x="292.3" y="540" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Gaming:</text>
+  <text x="357.3" y="540" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">[</text>
+  <text x="365.5" y="540" fill="#a6e3a1" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">██████████</text>
+  <text x="446.8" y="540" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5">] 4K Ultra / Ray Tracing (95/100)</text>
+  <text x="292.3" y="560" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Rig Specs:</text>
+  <text x="381.7" y="560" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">24 GiB VRAM • 16C/32T • 30 GiB RAM • All-Flash SSD</text>
+  <text x="292.3" y="580" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">AI Tier:</text>
+  <text x="365.5" y="580" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Enthusiast GPU (24 GiB VRAM) [CUDA (NVIDIA)]</text>
+  <text x="292.3" y="600" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">GPU LLM:</text>
+  <text x="365.5" y="600" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Up to 32B (Q4_K_M) / 14B (Q8)</text>
+  <text x="292.3" y="620" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Hybrid:</text>
+  <text x="357.3" y="620" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Up to 70B (Q4 w/ CPU offload)</text>
+  <text x="292.3" y="640" fill="#89dceb" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Models:</text>
+  <text x="357.3" y="640" fill="#cdd6f4" font-family="DejaVu Sans Mono" font-size="13.5" font-weight="bold">Qwen 2.5 32B • DeepSeek-R1 32B • Llama 3.1 8B • SDXL / Flux</text>
+  <rect x="292.3" y="666" width="24.4" height="18" fill="#45475a"/>
+  <rect x="316.7" y="666" width="24.4" height="18" fill="#f38ba8"/>
+  <rect x="341.1" y="666" width="24.4" height="18" fill="#a6e3a1"/>
+  <rect x="365.5" y="666" width="24.4" height="18" fill="#f9e2af"/>
+  <rect x="389.9" y="666" width="24.4" height="18" fill="#89b4fa"/>
+  <rect x="414.2" y="666" width="24.4" height="18" fill="#cba6f7"/>
+  <rect x="438.6" y="666" width="24.4" height="18" fill="#89dceb"/>
+  <rect x="463.0" y="666" width="24.4" height="18" fill="#cdd6f4"/>
+</svg>
