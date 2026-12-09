@@ -6,9 +6,14 @@ A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust 
 
 ## Demo
 
-### macOS Gaming HUD + Capabilities (`lifefetch -C --no-color`)
+### macOS Gaming HUD + Capabilities (`lifefetch -C`)
 
 Captured on an Apple M4 Pro Mac with the username and hostname redacted.
+
+![Lifefetch on macOS showing the color gaming HUD, hardware lifecycle, and local AI capabilities](docs/macos-demo.png)
+
+<details>
+<summary>Text output</summary>
 
 ```text
        ╔═══════════════╗         user@mac  [LVL 2 • Field Runner]
@@ -37,6 +42,8 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
                                  Hybrid: Up to 32B (Q4 w/ CPU offload)
                                  Models: Qwen 2.5 14B • Llama 3.1 8B • Gemma 2 9B • SDXL
 ```
+
+</details>
 
 ### Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
 
