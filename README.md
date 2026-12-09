@@ -6,6 +6,38 @@ A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust 
 
 ## Demo
 
+### macOS Gaming HUD + Capabilities (`lifefetch -C --no-color`)
+
+Captured on an Apple M4 Pro Mac with the username and hostname redacted.
+
+```text
+       ╔═══════════════╗         user@mac  [LVL 2 • Field Runner]
+     ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
+    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: macOS 26.7.3 (aarch64)
+    ║    █  ▀▀   ▀▀  █    ║      Rig: Apple Mac16,8 (Laptop)
+    ║  ╔═╩═══════════╩═╗  ║      CPU: Apple M4 Pro (14C/14T)
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Apple M4 Pro
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [██████░░░░] 15.4/24.0 GiB
+    ║  ║   ▀   ▀   ▀   ║  ║      Storage: APPLE SSD AP1024Z (1000 GB)
+    ║  ╚═╦═══════════╦═╝  ║      Power: 83% Discharging • 2h 21m left • 2% health • 40 cycles • profile: automatic
+    ║   ╔╩═══════════╩╗   ║      Uptime: 4h 19m
+    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
+     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
+       ╚═══════════════╝         HP: [♥♥♥♥♥♥♡♡♡♡] 41/72 MOS (57%) [HEALTHY]
+        [ HARDWARE HUD ]         Timeline: Born May 2024 (2y 7m old) → EOL May 2030 (3y 5m left)
+                                 Limiter: Battery (BAT0) (expired < 1 month ago)
+                                 Buffs: + Multi-Core Titan (14C/14T)  + All-Flash NVMe/SSD
+                                 Debuffs: ! Battery Wear (2% Max HP)  ! Battery (BAT0) Past Rated EOL
+
+                                 ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
+                                 Gaming: [█████████░] 1440p Ultra / 120+ FPS (85/100)
+                                 Rig Specs: 17 GiB VRAM • 14C/14T • 24 GiB RAM • All-Flash SSD
+                                 AI Tier: Mid-Range AI (17 GiB VRAM) [Metal Unified (Apple Silicon)]
+                                 GPU LLM: Up to 14B (Q4_K_M)
+                                 Hybrid: Up to 32B (Q4 w/ CPU offload)
+                                 Models: Qwen 2.5 14B • Llama 3.1 8B • Gemma 2 9B • SDXL
+```
+
 ### Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
 
 ```text
