@@ -232,7 +232,7 @@ Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with batt
   - Matches CPU launch dates across AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, and Apple Silicon (`M1`–`M5`) with BIOS-date cross-checking.
   - Surfaces RPG **HP**, **Class**, **Level**, **Buffs**, **Debuffs**, and earliest **Limiter/Bottleneck**.
 - **Omarchy-Inspired Power & Battery Telemetry**: Live wattage draw, battery health %, cycle count, firmware charge cap, and active power profile.
-- **Gaming & Local AI/LLM Capabilities (`--caps`)**: Scores gaming resolution/FPS tier and recommends max quantized (`Q4_K_M` / `Q8`) local LLM sizes for GPU and CPU-offload hybrid inference.
+- **Gaming & Local AI/LLM Capabilities (`--caps`, `--context`)**: Scores gaming resolution/FPS tier and computes per-model fit verdicts (`GPU`, `GPU (Tight)`, `Hybrid`, `CPU`, `No Fit`) across `Q4_K_M` and `Q8` using model weights + FP16 GQA KV-cache at your chosen `--context` length (`8k`, `32k`, etc.).
 
 ---
 
@@ -243,6 +243,7 @@ Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with batt
 | *(default)* | Gaming HUD with RPG HP, Buffs/Debuffs, and EOL timeline |
 | `-v`, `--verbose` | Show per-component HP & EOL breakdown |
 | `-C`, `--caps` | Show Gaming & Local AI/LLM hardware capabilities |
+| `-x`, `--context <TOKENS>` | Context length for per-model LLM fit (`8k`, `32k`, `16384`) [default: `8k`] |
 | `-c`, `--classic` | Use classic neofetch-style layout |
 | `-j`, `--json` | Output full report as JSON |
 | `-n`, `--no-color` | Disable ANSI colors |

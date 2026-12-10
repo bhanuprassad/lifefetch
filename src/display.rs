@@ -1,4 +1,4 @@
-use crate::capabilities::CapabilitiesReport;
+use crate::capabilities::{CapabilitiesReport, ModelFit};
 use crate::date::format_months_duration;
 use crate::lifecycle::{LifeStatus, LifecycleReport};
 use crate::probe::SystemHardware;
@@ -248,6 +248,17 @@ pub fn render_gaming(
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
         info.push(kv(&pal, "Models", &c.recommended_models));
+        info.push(format!(
+            "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
+            pal.accent,
+            format_context_label(c.context_length),
+            pal.reset,
+            pal.dim,
+            pal.reset
+        ));
+        for line in format_model_fit_lines(&c.llm_models, &pal) {
+            info.push(line);
+        }
     }
 
     if !no_color {
@@ -377,6 +388,17 @@ pub fn render_classic(
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
         info.push(kv(&pal, "Models", &c.recommended_models));
+        info.push(format!(
+            "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
+            pal.accent,
+            format_context_label(c.context_length),
+            pal.reset,
+            pal.dim,
+            pal.reset
+        ));
+        for line in format_model_fit_lines(&c.llm_models, &pal) {
+            info.push(line);
+        }
     }
 
     if !no_color {
@@ -445,6 +467,49 @@ fn format_power_telemetry(hw: &SystemHardware) -> Option<String> {
     } else {
         Some(parts.join(" • "))
     }
+}
+
+fn format_context_label(ctx: u32) -> String {
+    if ctx % 1024 == 0 {
+        format!("{}k", ctx / 1024)
+    } else {
+        ctx.to_string()
+    }
+}
+
+fn verdict_color<'a>(verdict: &str, pal: &'a Palette) -> &'a str {
+    match verdict {
+        "GPU" => pal.green,
+        "GPU (Tight)" | "CPU" => pal.yellow,
+        "Hybrid" => pal.accent,
+        _ => pal.red,
+    }
+}
+
+fn format_model_fit_lines(fits: &[ModelFit], pal: &Palette) -> Vec<String> {
+    let mut lines = Vec::new();
+    for pair in fits.chunks(2) {
+        let q4 = &pair[0];
+        let q4_col = verdict_color(&q4.verdict, pal);
+        let q4_str = format!(
+            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}[{}]{}",
+            q4.weights_gb, q4.kv_cache_gb, q4.total_gb, q4_col, q4.verdict, pal.reset
+        );
+        let q8_str = if let Some(q8) = pair.get(1) {
+            let q8_col = verdict_color(&q8.verdict, pal);
+            format!(
+                "  |  Q8: {:.1}+{:.1}KV={:.1}G {}[{}]{}",
+                q8.weights_gb, q8.kv_cache_gb, q8.total_gb, q8_col, q8.verdict, pal.reset
+            )
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "{}{:<13}{} {}{}",
+            pal.bold, q4.model, pal.reset, q4_str, q8_str
+        ));
+    }
+    lines
 }
 
 fn kv(pal: &Palette, key: &str, val: &str) -> String {
@@ -531,6 +596,22 @@ pub fn render_json(
         .collect();
 
     let caps_json = if let Some(c) = caps {
+        let models_json: Vec<String> = c
+            .llm_models
+            .iter()
+            .map(|m| {
+                format!(
+                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}" }}"#,
+                    esc(&m.model),
+                    esc(&m.quant),
+                    m.weights_gb,
+                    m.kv_cache_gb,
+                    m.overhead_gb,
+                    m.total_gb,
+                    esc(&m.verdict)
+                )
+            })
+            .collect();
         format!(
             r#",
   "capabilities": {{
@@ -540,9 +621,13 @@ pub fn render_json(
     "ai_tier": "{}",
     "ai_backend": "{}",
     "vram_gb": {},
+    "context_length": {},
     "max_gpu_llm": "{}",
     "max_hybrid_llm": "{}",
-    "recommended_models": "{}"
+    "recommended_models": "{}",
+    "llm_models": [
+{}
+    ]
   }}"#,
             esc(&c.gaming_tier),
             c.gaming_score,
@@ -552,9 +637,11 @@ pub fn render_json(
             c.vram_gb
                 .map(|v| format!("{:.1}", v))
                 .unwrap_or_else(|| "null".to_string()),
+            c.context_length,
             esc(&c.max_gpu_llm),
             esc(&c.max_hybrid_llm),
-            esc(&c.recommended_models)
+            esc(&c.recommended_models),
+            models_json.join(",\n")
         )
     } else {
         String::new()

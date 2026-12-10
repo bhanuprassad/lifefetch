@@ -1,6 +1,17 @@
 use crate::probe::SystemHardware;
 
 #[derive(Debug, Clone)]
+pub struct ModelFit {
+    pub model: String,
+    pub quant: String,
+    pub weights_gb: f64,
+    pub kv_cache_gb: f64,
+    pub overhead_gb: f64,
+    pub total_gb: f64,
+    pub verdict: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct CapabilitiesReport {
     pub gaming_tier: String,
     pub gaming_score: u32,
@@ -11,9 +22,11 @@ pub struct CapabilitiesReport {
     pub max_hybrid_llm: String,
     pub recommended_models: String,
     pub vram_gb: Option<f64>,
+    pub context_length: u32,
+    pub llm_models: Vec<ModelFit>,
 }
 
-pub fn evaluate_capabilities(hw: &SystemHardware) -> CapabilitiesReport {
+pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> CapabilitiesReport {
     let vram_gb = hw.gpu_vram_mb.map(|mb| mb as f64 / 1024.0);
     let ram_gb = hw.mem_total_mb as f64 / 1024.0;
     let gpu_lower = hw
@@ -37,6 +50,7 @@ pub fn evaluate_capabilities(hw: &SystemHardware) -> CapabilitiesReport {
     let ai_backend = detect_ai_backend(&gpu_lower, &hw.cpu_model);
     let (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models) =
         score_local_ai(vram_gb, ram_gb, &ai_backend);
+    let llm_models = evaluate_model_fits(vram_gb, ram_gb, context_length);
 
     CapabilitiesReport {
         gaming_tier,
@@ -48,7 +62,115 @@ pub fn evaluate_capabilities(hw: &SystemHardware) -> CapabilitiesReport {
         max_hybrid_llm,
         recommended_models,
         vram_gb,
+        context_length,
+        llm_models,
     }
+}
+
+struct ModelSpec {
+    name: &'static str,
+    q4_weights_gb: f64,
+    q8_weights_gb: f64,
+    layers: u32,
+    kv_heads: u32,
+    head_dim: u32,
+}
+
+const POPULAR_MODELS: [ModelSpec; 5] = [
+    ModelSpec {
+        name: "Mistral 7B",
+        q4_weights_gb: 4.4,
+        q8_weights_gb: 7.7,
+        layers: 32,
+        kv_heads: 8,
+        head_dim: 128,
+    },
+    ModelSpec {
+        name: "Llama 3.1 8B",
+        q4_weights_gb: 4.9,
+        q8_weights_gb: 8.5,
+        layers: 32,
+        kv_heads: 8,
+        head_dim: 128,
+    },
+    ModelSpec {
+        name: "Qwen 2.5 14B",
+        q4_weights_gb: 9.0,
+        q8_weights_gb: 15.7,
+        layers: 48,
+        kv_heads: 8,
+        head_dim: 128,
+    },
+    ModelSpec {
+        name: "Qwen 2.5 32B",
+        q4_weights_gb: 19.9,
+        q8_weights_gb: 34.8,
+        layers: 64,
+        kv_heads: 8,
+        head_dim: 128,
+    },
+    ModelSpec {
+        name: "Llama 3.1 70B",
+        q4_weights_gb: 42.5,
+        q8_weights_gb: 75.0,
+        layers: 80,
+        kv_heads: 8,
+        head_dim: 128,
+    },
+];
+
+/// Estimates FP16 GQA KV-cache size in GiB:
+/// 2 (K+V) * layers * kv_heads * head_dim * 2 bytes (FP16) * context_length / 1024^3
+fn estimate_kv_cache_gb(spec: &ModelSpec, context_length: u32) -> f64 {
+    let bytes = 2.0
+        * spec.layers as f64
+        * spec.kv_heads as f64
+        * spec.head_dim as f64
+        * 2.0
+        * context_length as f64;
+    bytes / (1024.0 * 1024.0 * 1024.0)
+}
+
+fn fit_verdict(total_gb: f64, vram_gb: Option<f64>, ram_gb: f64) -> String {
+    let usable_ram = ram_gb * 0.85;
+    if let Some(vram) = vram_gb {
+        if total_gb <= vram * 0.90 {
+            "GPU".to_string()
+        } else if total_gb <= vram {
+            "GPU (Tight)".to_string()
+        } else if total_gb <= vram + usable_ram {
+            "Hybrid".to_string()
+        } else {
+            "No Fit".to_string()
+        }
+    } else if total_gb <= usable_ram {
+        "CPU".to_string()
+    } else {
+        "No Fit".to_string()
+    }
+}
+
+fn evaluate_model_fits(vram_gb: Option<f64>, ram_gb: f64, context_length: u32) -> Vec<ModelFit> {
+    let mut fits = Vec::with_capacity(POPULAR_MODELS.len() * 2);
+    let overhead_gb = 0.8; // CUDA/Metal/GGUF runtime & compute buffer overhead
+
+    for spec in &POPULAR_MODELS {
+        let kv_gb = estimate_kv_cache_gb(spec, context_length);
+        for (quant, weights_gb) in [("Q4_K_M", spec.q4_weights_gb), ("Q8", spec.q8_weights_gb)] {
+            let total_gb = weights_gb + kv_gb + overhead_gb;
+            let verdict = fit_verdict(total_gb, vram_gb, ram_gb);
+            fits.push(ModelFit {
+                model: spec.name.to_string(),
+                quant: quant.to_string(),
+                weights_gb,
+                kv_cache_gb: kv_gb,
+                overhead_gb,
+                total_gb,
+                verdict,
+            });
+        }
+    }
+    fits
 }
 
 fn score_gaming(
@@ -235,7 +357,7 @@ mod tests {
 
     #[test]
     fn rtx_3090_gets_4k_and_32b_tier() {
-        let caps = evaluate_capabilities(&base_hw());
+        let caps = evaluate_capabilities(&base_hw(), 8192);
         assert_eq!(caps.gaming_tier, "4K Ultra / Ray Tracing");
         assert!(caps.max_gpu_llm.contains("32B"));
     }
@@ -245,8 +367,28 @@ mod tests {
         let mut hw = base_hw();
         hw.gpus = vec!["NVIDIA GeForce GTX 960".to_string()];
         hw.gpu_vram_mb = Some(4096);
-        let caps = evaluate_capabilities(&hw);
+        let caps = evaluate_capabilities(&hw, 8192);
         assert_eq!(caps.gaming_tier, "1080p Low-Med / eSports");
         assert!(caps.max_hybrid_llm.contains("14B"));
+    }
+
+    #[test]
+    fn qwen_32b_q4_fits_24gb_at_8k_but_spills_at_32k() {
+        let hw = base_hw(); // 24 GiB VRAM, 31.25 GiB RAM
+        let caps_8k = evaluate_capabilities(&hw, 8192);
+        let qwen_8k = caps_8k
+            .llm_models
+            .iter()
+            .find(|m| m.model == "Qwen 2.5 32B" && m.quant == "Q4_K_M")
+            .unwrap();
+        assert_eq!(qwen_8k.verdict, "GPU (Tight)");
+
+        let caps_32k = evaluate_capabilities(&hw, 32768);
+        let qwen_32k = caps_32k
+            .llm_models
+            .iter()
+            .find(|m| m.model == "Qwen 2.5 32B" && m.quant == "Q4_K_M")
+            .unwrap();
+        assert_eq!(qwen_32k.verdict, "Hybrid");
     }
 }
