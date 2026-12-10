@@ -184,10 +184,7 @@ fn bios_is_fresh(bios_date: Option<SimpleDate>, today: SimpleDate) -> bool {
 }
 
 fn classify_rpg_rig(hw: &SystemHardware) -> String {
-    let has_dgpu = hw.gpus.iter().any(|g| {
-        let l = g.to_lowercase();
-        l.contains("nvidia") || l.contains("radeon rx") || l.contains("rtx") || l.contains("arc")
-    });
+    let has_dgpu = hw.gpus.iter().any(|g| g.discrete);
     match hw.chassis {
         ChassisKind::Desktop if hw.cpu_cores >= 12 && has_dgpu => "Heavy Battlestation".to_string(),
         ChassisKind::Desktop if has_dgpu => "Arcade Rig".to_string(),

@@ -160,7 +160,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
     ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Pop!_OS 24.04 LTS (x86_64)
     ║    █  ▀▀   ▀▀  █    ║      Rig: Alienware Aurora Ryzen Edition (Desktop)
     ║  ╔═╩═══════════╩═╗  ║      CPU: AMD Ryzen 9 5950X 16-Core Processor (16C/32T)
-    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: NVIDIA Corporation GA102 [GeForce RTX 3090] (rev a1)
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: NVIDIA GeForce RTX 3090 (24 GiB)
     ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [████░░░░░░] 13.2/30.2 GiB
     ║  ║   ▀   ▀   ▀   ║  ║      Storage: 2 drives (5024 GB total)
     ║  ╚═╦═══════════╦═╝  ║      Uptime: 5d 4h 53m
@@ -197,7 +197,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
    |  |  _  _  _  _  _  |  |     Host: Alienware Aurora Ryzen Edition (Desktop)
    |  | | || || || || | |  |     BIOS: 2.8.0 (2024-03-27)
    |  | |_||_||_||_||_| |  |     CPU: AMD Ryzen 9 5950X 16-Core Processor (16C/32T)
-   |  |   LIFE  FETCH   |  |     GPU: NVIDIA Corporation GA102 [GeForce RTX 3090] (rev a1)
+   |  |   LIFE  FETCH   |  |     GPU: NVIDIA GeForce RTX 3090 (24 GiB)
    |  |  /\    /\    /\ |  |     Memory: 13.2 GiB / 30.2 GiB
    |  | /  \__/  \__/  \|  |     Storage: 2 drives (5024 GB total)
     '-+--+-----------+--+-'      Uptime: 5d 5h 5m
@@ -220,6 +220,9 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
   "rpg_class": "Heavy Battlestation",
   "level": 6,
   "cpu": "AMD Ryzen 9 5950X 16-Core Processor",
+  "gpus": [
+    { "name": "NVIDIA GeForce RTX 3090", "vendor": "nvidia", "discrete": true, "vram_gb": 24.0, "unified_memory": false, "bus_id": "0000:01:00.0" }
+  ],
   "power_profile": null,
   "platform_born": "2020-11-01",
   "platform_age_months": 73,
@@ -239,9 +242,14 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
     "ai_tier": "Enthusiast GPU (24 GiB VRAM)",
     "ai_backend": "CUDA (NVIDIA)",
     "vram_gb": 24.0,
+    "vram_pooled_gb": 24.0,
+    "vram_best_gb": 24.0,
+    "gpu_count": 1,
+    "unpooled_gpus": [],
+    "context_length": 8192,
     "max_gpu_llm": "Up to 32B (Q4_K_M) / 14B (Q8)",
     "max_hybrid_llm": "Up to 70B (Q4 w/ CPU offload)",
-    "recommended_models": "Qwen 2.5 32B • DeepSeek-R1 32B • Llama 3.1 8B • SDXL / Flux"
+    "recommended_models": "Mistral 7B • Llama 3.1 8B • Qwen 2.5 14B • Qwen 2.5 32B • Llama 3.1 70B"
   }
 }
 ```
@@ -252,13 +260,14 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 
 - **Zero-Dependency Native Binary**: Pure Rust `std` — compiles in ~3s with no external crates.
 - **Cross-Platform Probing (Linux & macOS)**:
-  - **Linux**: Reads DMI/SMBIOS (`sys_vendor`, `product_name`, `bios_date`), CPU (`/proc/cpuinfo`), Memory (`/proc/meminfo`), Storage (`/sys/block`), GPU (`lspci` / `/sys/class/drm` + `nvidia-smi` VRAM), Battery (`/sys/class/power_supply`), and power profile without `sudo`.
+  - **Linux**: Reads DMI/SMBIOS (`sys_vendor`, `product_name`, `bios_date`), CPU (`/proc/cpuinfo`), Memory (`/proc/meminfo`), Storage (`/sys/block`), per-card GPU info (`lspci -D`, `nvidia-smi` per-card query, `/sys/class/drm/card*` sysfs VRAM; Intel Arc VRAM is best-effort), Battery (`/sys/class/power_supply`), and power profile without `sudo`.
   - **macOS**: Reads `sysctl`, `vm_stat`, `system_profiler`, `diskutil`, `pmset`, and `ioreg` (`AppleSmartBattery` health %, cycle count, time remaining).
 - **Hardware Lifecycle & EOL Engine**:
   - Matches CPU launch dates across AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, and Apple Silicon (`M1`–`M5`) with BIOS-date cross-checking.
   - Surfaces RPG **HP**, **Class**, **Level**, **Buffs**, **Debuffs**, and earliest **Limiter/Bottleneck**.
 - **Omarchy-Inspired Power & Battery Telemetry**: Live wattage draw, battery health %, cycle count, firmware charge cap, and active power profile.
 - **Gaming & Local AI/LLM Capabilities (`--caps`, `--context`)**: Scores gaming resolution/FPS tier and computes per-model fit verdicts (`GPU`, `GPU (Tight)`, `Hybrid`, `CPU`, `No Fit`) across `Q4_K_M` and `Q8` using model weights + FP16 GQA KV-cache at your chosen `--context` length (`8k`, `32k`, etc.).
+  - **Multi-GPU**: Gaming tier uses the best single GPU's VRAM (since games do not pool VRAM across cards). Local AI pools VRAM only across discrete GPUs of the **same vendor** (CUDA across NVIDIA, ROCm/Vulkan across AMD; one llama.cpp/vLLM build typically targets one backend, so mixed-vendor rigs use the largest same-vendor pool and report other discrete cards as not pooled). iGPUs and AMD APU carve-outs are not counted as VRAM. Splitting across `k` cards adds `~0.5 GiB` of runtime/compute overhead per extra GPU (`0.8 + 0.5 * (k - 1)` GiB); verdict thresholds remain `GPU` ≤ 90% of pooled VRAM, `GPU (Tight)` ≤ 100%, `Hybrid` ≤ VRAM + 85% RAM. These are fit estimates only—real layer splits are uneven and throughput depends on PCIe/NVLink bandwidth. Intel Arc VRAM detection is best-effort.
 
 ---
 
@@ -286,7 +295,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 - **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **7 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM).
 - **Storage**: Rated at **6 years** (NVMe/SSD) or **5 years** (HDD), anchored to platform birth because rootless probing does not invoke `smartctl` for drive power-on hours.
 - **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
-- **Gaming & Local AI (`--caps`)**: Estimates gaming tier and max quantized (`Q4_K_M` / `Q8`) local LLM size from detected GPU VRAM (or ~70% of unified RAM on Apple Silicon) and system RAM.
+- **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / ~70% of unified RAM on Apple Silicon). Gaming scores use the single strongest GPU; Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
 
 > **Missing hardware or wrong CPU launch date?** Please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --json` output so we can add it.
 

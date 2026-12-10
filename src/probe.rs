@@ -3,6 +3,10 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::date::SimpleDate;
+use crate::gpu::{
+    classify_discrete, clean_gpu_name, merge_gpu_sources, parse_drm_card, parse_lspci_gpus,
+    parse_nvidia_smi_cards, sort_gpus, vendor_from_name, GpuInfo, GpuVendor,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChassisKind {
@@ -62,8 +66,7 @@ pub struct SystemHardware {
     pub cpu_threads: usize,
     pub mem_total_mb: u64,
     pub mem_available_mb: u64,
-    pub gpus: Vec<String>,
-    pub gpu_vram_mb: Option<u64>,
+    pub gpus: Vec<GpuInfo>,
     pub storage: Vec<StorageDevice>,
     pub batteries: Vec<BatteryInfo>,
     pub power_profile: Option<String>,
@@ -108,7 +111,6 @@ pub fn probe_system() -> SystemHardware {
         let batteries = probe_batteries();
         let chassis = detect_chassis(&vendor, &product_name, !batteries.is_empty());
         let gpus = probe_gpus();
-        let gpu_vram_mb = probe_gpu_vram_mb();
         let storage = probe_storage();
         let power_profile = probe_power_profile();
 
@@ -130,7 +132,6 @@ pub fn probe_system() -> SystemHardware {
             mem_total_mb,
             mem_available_mb,
             gpus,
-            gpu_vram_mb,
             storage,
             batteries,
             power_profile,
@@ -258,94 +259,58 @@ fn detect_chassis(vendor: &str, product: &str, has_battery: bool) -> ChassisKind
     }
 }
 
-fn probe_gpus() -> Vec<String> {
-    let mut gpus = Vec::new();
-    // Try lspci first for clean human-readable GPU names
-    if let Ok(out) = Command::new("lspci").output() {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            for line in text.lines() {
-                if line.contains("VGA compatible controller:")
-                    || line.contains("3D controller:")
-                    || line.contains("Display controller:")
-                {
-                    if let Some((_, name)) = line.split_once(": ") {
-                        // Strip the PCI class prefix if present
-                        let clean = name
-                            .split_once(": ")
-                            .map(|(_, rhs)| rhs)
-                            .unwrap_or(name)
-                            .trim()
-                            .to_string();
-                        if !clean.is_empty() && !gpus.contains(&clean) {
-                            gpus.push(clean);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if gpus.is_empty() {
-        if let Ok(entries) = fs::read_dir("/sys/class/drm") {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("card") && !name.contains('-') {
-                    let vendor_path = entry.path().join("device/vendor");
-                    if let Ok(v) = fs::read_to_string(vendor_path) {
-                        let v_trim = v.trim();
-                        let label = match v_trim {
-                            "0x10de" => "NVIDIA GPU",
-                            "0x1002" => "AMD Radeon GPU",
-                            "0x8086" => "Intel Integrated GPU",
-                            _ => "Display Adapter",
-                        };
-                        gpus.push(label.to_string());
-                    }
-                }
-            }
-        }
-    }
-
-    gpus
-}
-
-fn probe_gpu_vram_mb() -> Option<u64> {
-    // 1. NVIDIA via nvidia-smi (fast, rootless)
-    if let Ok(out) = Command::new("nvidia-smi")
-        .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+fn probe_gpus() -> Vec<GpuInfo> {
+    // 1. lspci -D (fallback to plain lspci)
+    let lspci_text = Command::new("lspci")
+        .arg("-D")
         .output()
-    {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let total: u64 = text
-                .lines()
-                .filter_map(|l| l.trim().parse::<u64>().ok())
-                .sum();
-            if total > 0 {
-                return Some(total);
-            }
-        }
-    }
+        .ok()
+        .filter(|o| o.status.success())
+        .or_else(|| {
+            Command::new("lspci")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let lspci_cards = parse_lspci_gpus(&lspci_text);
 
-    // 2. AMD / Intel sysfs VRAM
+    // 2. nvidia-smi per-card query
+    let smi_text = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=index,name,memory.total,pci.bus_id",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let nvidia_cards = parse_nvidia_smi_cards(&smi_text);
+
+    // 3. Per-card /sys/class/drm/card* scan (AMD & best-effort Intel Arc)
+    let mut drm_cards = Vec::new();
     if let Ok(entries) = fs::read_dir("/sys/class/drm") {
-        let mut max_mb = 0u64;
-        for entry in entries.flatten() {
+        let mut names: Vec<_> = entries.flatten().collect();
+        names.sort_by_key(|e| e.file_name());
+        for entry in names {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("card") && !name.contains('-') {
-                let vram_path = entry.path().join("device/mem_info_vram_total");
-                if let Some(bytes) = read_u64(&vram_path) {
-                    max_mb = max_mb.max(bytes / (1024 * 1024));
-                }
+            if !name.starts_with("card") || name.contains('-') {
+                continue;
             }
-        }
-        if max_mb > 0 {
-            return Some(max_mb);
+            let base = entry.path();
+            let vendor_hex = fs::read_to_string(base.join("device/vendor")).unwrap_or_default();
+            let vram_bytes = read_u64(&base.join("device/mem_info_vram_total"))
+                .or_else(|| read_u64(&base.join("lmem_total_bytes")));
+            let uevent = fs::read_to_string(base.join("device/uevent")).unwrap_or_default();
+            if let Some(card) = parse_drm_card(&name, &vendor_hex, vram_bytes, &uevent) {
+                drm_cards.push(card);
+            }
         }
     }
 
-    None
+    merge_gpu_sources(lspci_cards, nvidia_cards, drm_cards)
 }
 
 fn probe_storage() -> Vec<StorageDevice> {
@@ -562,15 +527,10 @@ fn probe_macos(username: String) -> SystemHardware {
 
     let chassis = classify_macos_chassis(&hw_model, !batteries.is_empty());
 
+    let is_apple_silicon = cpu_model.to_lowercase().contains("apple m");
     let gpus = run_cmd("system_profiler", &["SPDisplaysDataType"])
-        .map(|txt| parse_macos_gpus(&txt))
+        .map(|txt| parse_macos_gpus(&txt, mem_total_mb, is_apple_silicon))
         .unwrap_or_default();
-    let gpu_vram_mb = if cpu_model.to_lowercase().contains("apple m") {
-        // Apple Silicon shares unified memory (~70% usable by GPU/Metal)
-        Some((mem_total_mb * 70) / 100)
-    } else {
-        None
-    };
 
     let storage = run_cmd("diskutil", &["info", "disk0"])
         .and_then(|txt| parse_macos_diskutil(&txt))
@@ -608,7 +568,6 @@ fn probe_macos(username: String) -> SystemHardware {
         mem_total_mb,
         mem_available_mb,
         gpus,
-        gpu_vram_mb,
         storage,
         batteries,
         power_profile,
@@ -730,16 +689,66 @@ fn parse_macos_ioreg_battery(txt: &str) -> Option<BatteryInfo> {
 }
 
 #[allow(dead_code)]
-fn parse_macos_gpus(txt: &str) -> Vec<String> {
-    let mut gpus = Vec::new();
+fn parse_macos_vram_mb(val: &str) -> Option<u64> {
+    let parts: Vec<&str> = val.split_whitespace().collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let num: u64 = parts[0].parse().ok()?;
+    let unit = parts.get(1).map(|u| u.to_lowercase()).unwrap_or_default();
+    if unit.starts_with("gb") || unit.starts_with("gib") {
+        Some(num * 1024)
+    } else if unit.starts_with("mb") || unit.starts_with("mib") {
+        Some(num)
+    } else {
+        None
+    }
+}
+
+#[allow(dead_code)]
+fn parse_macos_gpus(txt: &str, mem_total_mb: u64, is_apple_silicon: bool) -> Vec<GpuInfo> {
+    let mut gpus: Vec<GpuInfo> = Vec::new();
     for line in txt.lines() {
-        if let Some(rest) = line.trim().strip_prefix("Chipset Model:") {
-            let name = rest.trim().to_string();
-            if !name.is_empty() && !gpus.contains(&name) {
-                gpus.push(name);
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Chipset Model:") {
+            let name = clean_gpu_name(rest);
+            if !name.is_empty() {
+                let vendor = vendor_from_name(&name);
+                let unified = is_apple_silicon && vendor == GpuVendor::Apple;
+                let vram_mb = if unified {
+                    // Apple Silicon shares unified memory (~70% usable by GPU/Metal)
+                    Some((mem_total_mb * 70) / 100)
+                } else {
+                    None
+                };
+                let discrete = if unified {
+                    false
+                } else {
+                    classify_discrete(vendor, &name, vram_mb)
+                };
+                gpus.push(GpuInfo {
+                    name,
+                    vendor,
+                    discrete,
+                    vram_mb,
+                    unified_memory: unified,
+                    bus_id: None,
+                });
+            }
+        } else if trimmed.starts_with("VRAM (") {
+            if let Some((_, val)) = trimmed.split_once(':') {
+                if let Some(vram_mb) = parse_macos_vram_mb(val.trim()) {
+                    if let Some(last) = gpus.last_mut() {
+                        if !last.unified_memory {
+                            last.vram_mb = Some(vram_mb);
+                            last.discrete = classify_discrete(last.vendor, &last.name, last.vram_mb);
+                        }
+                    }
+                }
             }
         }
     }
+    sort_gpus(&mut gpus);
     gpus
 }
 
@@ -812,5 +821,32 @@ mod tests {
         assert_eq!(bat.cycle_count, Some(142));
         assert_eq!(bat.status, "Discharging");
         assert_eq!(bat.time_remaining_mins, Some(245));
+    }
+
+    #[test]
+    fn parses_macos_gpus_without_dedupe_and_with_vram() {
+        let sample = "\
+Graphics/Displays:
+    AMD Radeon Pro W6800X:
+      Chipset Model: AMD Radeon Pro W6800X
+      VRAM (Total): 8 GB
+    AMD Radeon Pro W6800X:
+      Chipset Model: AMD Radeon Pro W6800X
+      VRAM (Total): 8 GB
+";
+        let gpus = parse_macos_gpus(sample, 65536, false);
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].name, "AMD Radeon Pro W6800X");
+        assert_eq!(gpus[0].vram_mb, Some(8192));
+        assert!(gpus[0].discrete);
+        assert!(!gpus[0].unified_memory);
+
+        let apple_sample = "      Chipset Model: Apple M4 Pro\n";
+        let apple_gpus = parse_macos_gpus(apple_sample, 24576, true);
+        assert_eq!(apple_gpus.len(), 1);
+        assert!(apple_gpus[0].unified_memory);
+        assert!(!apple_gpus[0].discrete);
+        assert_eq!(apple_gpus[0].vendor, GpuVendor::Apple);
+        assert_eq!(apple_gpus[0].vram_mb, Some((24576 * 70) / 100));
     }
 }

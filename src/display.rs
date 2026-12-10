@@ -1,5 +1,6 @@
 use crate::capabilities::{CapabilitiesReport, ModelFit};
 use crate::date::format_months_duration;
+use crate::gpu::format_gpu_lines;
 use crate::lifecycle::{LifeStatus, LifecycleReport};
 use crate::probe::SystemHardware;
 
@@ -118,8 +119,8 @@ pub fn render_gaming(
         "CPU",
         &format!("{} ({}C/{}T)", hw.cpu_model, hw.cpu_cores, hw.cpu_threads),
     ));
-    if let Some(gpu) = hw.gpus.first() {
-        info.push(kv(&pal, "GPU", gpu));
+    for gpu_line in format_gpu_lines(&hw.gpus) {
+        info.push(kv(&pal, "GPU", &gpu_line));
     }
 
     let mem_used_gb = (hw.mem_total_mb.saturating_sub(hw.mem_available_mb)) as f64 / 1024.0;
@@ -245,14 +246,26 @@ pub fn render_gaming(
         ));
         info.push(kv(&pal, "Rig Specs", &c.gaming_summary));
         info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
+        if let Some(pool_note) = &c.gpu_pool_note {
+            info.push(kv(&pal, "GPU Pool", pool_note));
+        }
+        if !c.unpooled_gpus.is_empty() {
+            info.push(format!(
+                "{}Not pooled: {} - different vendor/backend{}",
+                pal.dim,
+                c.unpooled_gpus.join(", "),
+                pal.reset
+            ));
+        }
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
         info.push(format!(
-            "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
+            "{}LLM Fit @ {} ctx{} {}({}){}",
             pal.accent,
             format_context_label(c.context_length),
             pal.reset,
             pal.dim,
+            overhead_label(c),
             pal.reset
         ));
         for line in format_model_fit_lines(&c.llm_models, &pal) {
@@ -309,8 +322,8 @@ pub fn render_classic(
         &format!("{} ({}C/{}T)", hw.cpu_model, hw.cpu_cores, hw.cpu_threads),
     ));
 
-    if let Some(gpu) = hw.gpus.first() {
-        info.push(kv(&pal, "GPU", gpu));
+    for gpu_line in format_gpu_lines(&hw.gpus) {
+        info.push(kv(&pal, "GPU", &gpu_line));
     }
 
     let mem_used_gb = (hw.mem_total_mb.saturating_sub(hw.mem_available_mb)) as f64 / 1024.0;
@@ -391,14 +404,26 @@ pub fn render_classic(
         info.push(format!("{}Gaming & Local AI Capabilities{}", pal.accent, pal.reset));
         info.push(kv(&pal, "Gaming", &format!("{} ({}/100)", c.gaming_tier, c.gaming_score)));
         info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
+        if let Some(pool_note) = &c.gpu_pool_note {
+            info.push(kv(&pal, "GPU Pool", pool_note));
+        }
+        if !c.unpooled_gpus.is_empty() {
+            info.push(format!(
+                "{}Not pooled: {} - different vendor/backend{}",
+                pal.dim,
+                c.unpooled_gpus.join(", "),
+                pal.reset
+            ));
+        }
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
         info.push(format!(
-            "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
+            "{}LLM Fit @ {} ctx{} {}({}){}",
             pal.accent,
             format_context_label(c.context_length),
             pal.reset,
             pal.dim,
+            overhead_label(c),
             pal.reset
         ));
         for line in format_model_fit_lines(&c.llm_models, &pal) {
@@ -489,6 +514,14 @@ fn format_context_label(ctx: u32) -> String {
     }
 }
 
+fn overhead_label(c: &CapabilitiesReport) -> String {
+    if c.gpu_count > 1 {
+        "weights + FP16 KV + 0.8G overhead + 0.5G per extra GPU".to_string()
+    } else {
+        "weights + FP16 KV + 0.8G overhead".to_string()
+    }
+}
+
 fn verdict_color<'a>(verdict: &str, pal: &'a Palette) -> &'a str {
     match verdict {
         "GPU" => pal.green,
@@ -498,20 +531,33 @@ fn verdict_color<'a>(verdict: &str, pal: &'a Palette) -> &'a str {
     }
 }
 
+fn format_verdict_tag(fit: &ModelFit, pal: &Palette) -> String {
+    let col = verdict_color(&fit.verdict, pal);
+    if fit.gpus_used > 1 {
+        format!("{}[{} x{}]{}", col, fit.verdict, fit.gpus_used, pal.reset)
+    } else {
+        format!("{}[{}]{}", col, fit.verdict, pal.reset)
+    }
+}
+
 fn format_model_fit_lines(fits: &[ModelFit], pal: &Palette) -> Vec<String> {
     let mut lines = Vec::new();
     for pair in fits.chunks(2) {
         let q4 = &pair[0];
-        let q4_col = verdict_color(&q4.verdict, pal);
         let q4_str = format!(
-            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}[{}]{}",
-            q4.weights_gb, q4.kv_cache_gb, q4.total_gb, q4_col, q4.verdict, pal.reset
+            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}",
+            q4.weights_gb,
+            q4.kv_cache_gb,
+            q4.total_gb,
+            format_verdict_tag(q4, pal)
         );
         let q8_str = if let Some(q8) = pair.get(1) {
-            let q8_col = verdict_color(&q8.verdict, pal);
             format!(
-                "  |  Q8: {:.1}+{:.1}KV={:.1}G {}[{}]{}",
-                q8.weights_gb, q8.kv_cache_gb, q8.total_gb, q8_col, q8.verdict, pal.reset
+                "  |  Q8: {:.1}+{:.1}KV={:.1}G {}",
+                q8.weights_gb,
+                q8.kv_cache_gb,
+                q8.total_gb,
+                format_verdict_tag(q8, pal)
             )
         } else {
             String::new()
@@ -607,22 +653,59 @@ pub fn render_json(
         })
         .collect();
 
+    let gpus_json = if hw.gpus.is_empty() {
+        "[]".to_string()
+    } else {
+        let items: Vec<String> = hw
+            .gpus
+            .iter()
+            .map(|g| {
+                let vram_str = g
+                    .vram_mb
+                    .filter(|&m| m > 0)
+                    .map(|m| format!("{:.1}", m as f64 / 1024.0))
+                    .unwrap_or_else(|| "null".to_string());
+                let bus_str = g
+                    .bus_id
+                    .as_ref()
+                    .map(|b| format!("\"{}\"", esc(b)))
+                    .unwrap_or_else(|| "null".to_string());
+                format!(
+                    r#"    {{ "name": "{}", "vendor": "{}", "discrete": {}, "vram_gb": {}, "unified_memory": {}, "bus_id": {} }}"#,
+                    esc(&g.name),
+                    g.vendor.as_str(),
+                    g.discrete,
+                    vram_str,
+                    g.unified_memory,
+                    bus_str
+                )
+            })
+            .collect();
+        format!("[\n{}\n  ]", items.join(",\n"))
+    };
+
     let caps_json = if let Some(c) = caps {
         let models_json: Vec<String> = c
             .llm_models
             .iter()
             .map(|m| {
                 format!(
-                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}" }}"#,
+                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}", "gpus_used": {} }}"#,
                     esc(&m.model),
                     esc(&m.quant),
                     m.weights_gb,
                     m.kv_cache_gb,
                     m.overhead_gb,
                     m.total_gb,
-                    esc(&m.verdict)
+                    esc(&m.verdict),
+                    m.gpus_used
                 )
             })
+            .collect();
+        let unpooled_json: Vec<String> = c
+            .unpooled_gpus
+            .iter()
+            .map(|s| format!("\"{}\"", esc(s)))
             .collect();
         format!(
             r#",
@@ -633,6 +716,10 @@ pub fn render_json(
     "ai_tier": "{}",
     "ai_backend": "{}",
     "vram_gb": {},
+    "vram_pooled_gb": {},
+    "vram_best_gb": {},
+    "gpu_count": {},
+    "unpooled_gpus": [{}],
     "context_length": {},
     "max_gpu_llm": "{}",
     "max_hybrid_llm": "{}",
@@ -649,6 +736,14 @@ pub fn render_json(
             c.vram_gb
                 .map(|v| format!("{:.1}", v))
                 .unwrap_or_else(|| "null".to_string()),
+            c.vram_pooled_gb
+                .map(|v| format!("{:.1}", v))
+                .unwrap_or_else(|| "null".to_string()),
+            c.vram_best_gb
+                .map(|v| format!("{:.1}", v))
+                .unwrap_or_else(|| "null".to_string()),
+            c.gpu_count,
+            unpooled_json.join(", "),
             c.context_length,
             esc(&c.max_gpu_llm),
             esc(&c.max_hybrid_llm),
@@ -667,6 +762,7 @@ pub fn render_json(
   "rpg_class": "{}",
   "level": {},
   "cpu": "{}",
+  "gpus": {},
   "power_profile": {},
   "platform_born": "{}",
   "platform_age_months": {},
@@ -686,6 +782,7 @@ pub fn render_json(
         esc(&report.rpg_class),
         report.level,
         esc(&hw.cpu_model),
+        gpus_json,
         hw.power_profile
             .as_ref()
             .map(|p| format!("\"{}\"", esc(p)))
@@ -704,4 +801,47 @@ pub fn render_json(
 
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_gpu_model_fit_line_unchanged() {
+        let pal = Palette::new(true, LifeStatus::Healthy);
+        let fits = vec![
+            ModelFit {
+                model: "Qwen 2.5 32B".to_string(),
+                quant: "Q4_K_M".to_string(),
+                weights_gb: 19.9,
+                kv_cache_gb: 2.0,
+                overhead_gb: 0.8,
+                total_gb: 22.7,
+                verdict: "GPU (Tight)".to_string(),
+                gpus_used: 1,
+            },
+            ModelFit {
+                model: "Qwen 2.5 32B".to_string(),
+                quant: "Q8".to_string(),
+                weights_gb: 34.8,
+                kv_cache_gb: 2.0,
+                overhead_gb: 0.8,
+                total_gb: 37.6,
+                verdict: "Hybrid".to_string(),
+                gpus_used: 1,
+            },
+        ];
+        let lines = format_model_fit_lines(&fits, &pal);
+        assert_eq!(
+            lines,
+            vec!["Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [GPU (Tight)]  |  Q8: 34.8+2.0KV=37.6G [Hybrid]"]
+        );
+
+        let pal_color = Palette::new(false, LifeStatus::Healthy);
+        assert_eq!(verdict_color("GPU", &pal_color), pal_color.green);
+        assert_eq!(verdict_color("GPU (Tight)", &pal_color), pal_color.yellow);
+        assert_eq!(verdict_color("Hybrid", &pal_color), pal_color.accent);
+        assert_eq!(verdict_color("No Fit", &pal_color), pal_color.red);
+    }
 }

@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           lifefetch
-Version:        0.2.2
+Version:        0.2.3
 Release:        1%{?dist}
 Summary:        Gaming-HUD and neofetch-style CLI that estimates hardware EOL and local LLM fit
 
@@ -41,6 +41,9 @@ install -Dpm 0755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 %{_bindir}/%{name}
 
 %changelog
+* Thu Dec 10 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.3-1
+- Add per-card multi-GPU detection, grouped GPU display, and pooled-VRAM LLM fit
+
 * Thu Dec 10 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.2-1
 - Add .deb/.rpm packaging metadata, release workflow, and bump to 0.2.2
 

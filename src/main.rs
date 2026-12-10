@@ -1,6 +1,7 @@
 mod capabilities;
 mod date;
 mod display;
+mod gpu;
 mod lifecycle;
 mod probe;
 
