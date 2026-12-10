@@ -297,7 +297,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 - **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
 - **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / ~70% of unified RAM on Apple Silicon). Gaming scores use the single strongest GPU; Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
 
-> **Missing hardware or wrong CPU launch date?** Please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --json` output so we can add it.
+> **Missing hardware, wrong CPU launch date, or running a multi-GPU rig?** Multi-GPU detection and VRAM pooling (2×/4×/8× NVIDIA, multi-AMD, mixed-vendor, Intel Arc) are new in `v0.2.3` and need real-world feedback—please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --caps --json` output!
 
 ---
 
