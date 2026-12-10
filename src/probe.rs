@@ -432,7 +432,10 @@ fn probe_batteries() -> Vec<BatteryInfo> {
             _ => 100.0,
         };
 
-        let cycle_count = read_u64(&p.join("cycle_count")).map(|v| v as u32);
+        // Many laptop ECs report 0 when cycle_count is unsupported; hide 0 on worn batteries
+        let cycle_count = read_u64(&p.join("cycle_count"))
+            .map(|v| v as u32)
+            .filter(|&c| c > 0 || health_pct >= 95.0);
         let capacity_pct = read_u64(&p.join("capacity")).map(|v| v as u32);
         let charge_limit_pct = read_u64(&p.join("charge_control_end_threshold")).map(|v| v as u32);
         let status = fs::read_to_string(p.join("status"))

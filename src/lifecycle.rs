@@ -332,6 +332,15 @@ fn infer_cpu_lifecycle(
 
     // Intel Core i3/i5/i7/i9
     if m.contains("intel") && (m.contains("i3-") || m.contains("i5-") || m.contains("i7-") || m.contains("i9-")) {
+        // Whiskey Lake / late 8th-gen mobile (Q3 2018)
+        if m.contains("8565u")
+            || m.contains("8265u")
+            || m.contains("8145u")
+            || m.contains("8365u")
+            || m.contains("8665u")
+        {
+            return (SimpleDate::new(2018, 8, 1), base_years, "Intel Core database");
+        }
         if let Some(gen) = extract_intel_core_gen(&m) {
             let (y, mo) = match gen {
                 14 => (2023, 10),
@@ -427,6 +436,18 @@ fn extract_intel_core_gen(lower_model: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_whiskey_lake_8565u_as_2018() {
+        let d = SimpleDate::new(2026, 12, 9);
+        let (birth, _, _) = infer_cpu_lifecycle(
+            "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz",
+            &ChassisKind::Laptop,
+            None,
+            d,
+        );
+        assert_eq!(birth, SimpleDate::new(2018, 8, 1));
+    }
 
     #[test]
     fn matches_ryzen_5950x() {
