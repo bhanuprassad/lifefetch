@@ -79,9 +79,9 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
 
 ### Omarchy Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
 
-Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with battery telemetry, firmware charge-cap detection, and per-model LLM KV-cache fit verdicts (`v0.2.0`).
+Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x86_64`) with battery telemetry, firmware charge-cap & power-profile detection, and per-model LLM KV-cache fit verdicts.
 
-![Lifefetch on Omarchy Linux showing the color gaming HUD, battery telemetry, component HP, and per-model LLM fit verdicts](docs/omarchy-demo.png)
+![Lifefetch running in Alacritty on Omarchy Linux (Hyprland) showing the gaming HUD, battery telemetry, component HP, and per-model LLM fit verdicts](docs/omarchy-demo.png)
 
 <details>
 <summary>Text output</summary>
@@ -93,10 +93,10 @@ Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with batt
     ║    █  ▀▀   ▀▀  █    ║      Rig: Dell Inc. XPS 13 9380 (Laptop)
     ║  ╔═╩═══════════╩═╗  ║      CPU: Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (4C/8T)
     ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620]
-    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 5.1/15.3 GiB
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 5.2/15.3 GiB
     ║  ║   ▀   ▀   ▀   ║  ║      Storage: SSDPEKKF010T8 NVMe INTEL 1024GB (1024 GB)
-    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 90% cap
-    ║   ╔╩═══════════╩╗   ║      Uptime: 12h 34m
+    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 90% cap • profile: quiet
+    ║   ╔╩═══════════╩╗   ║      Uptime: 12h 47m
     ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
      ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
        ╚═══════════════╝         HP: [♡♡♡♡♡♡♡♡♡♡] 0/72 MOS (0%) [EXPIRED]
