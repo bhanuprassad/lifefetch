@@ -268,6 +268,8 @@ Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with batt
 - **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
 - **Gaming & Local AI (`--caps`)**: Estimates gaming tier and max quantized (`Q4_K_M` / `Q8`) local LLM size from detected GPU VRAM (or ~70% of unified RAM on Apple Silicon) and system RAM.
 
+> **Missing hardware or wrong CPU launch date?** Please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --json` output so we can add it.
+
 ---
 
 ## Installation

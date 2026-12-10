@@ -261,6 +261,13 @@ pub fn render_gaming(
         }
     }
 
+    if report.cpu_estimated {
+        info.push(format!(
+            "{}Unrecognized CPU — used fallback estimate. Missing hardware? https://github.com/bhanuprassad/lifefetch/issues{}",
+            pal.dim, pal.reset
+        ));
+    }
+
     if !no_color {
         info.push(String::new());
         info.push(color_swatches());
@@ -399,6 +406,13 @@ pub fn render_classic(
         for line in format_model_fit_lines(&c.llm_models, &pal) {
             info.push(line);
         }
+    }
+
+    if report.cpu_estimated {
+        info.push(format!(
+            "{}Unrecognized CPU — used fallback estimate. Missing hardware? https://github.com/bhanuprassad/lifefetch/issues{}",
+            pal.dim, pal.reset
+        ));
     }
 
     if !no_color {

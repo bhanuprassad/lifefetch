@@ -42,6 +42,7 @@ pub struct LifecycleReport {
     pub bottleneck: String,
     pub rpg_class: String,
     pub level: i32,
+    pub cpu_estimated: bool,
     pub buffs: Vec<String>,
     pub debuffs: Vec<String>,
     pub components: Vec<ComponentLife>,
@@ -155,6 +156,7 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
 
     let rpg_class = classify_rpg_rig(hw);
     let level = (platform_age_months / 12).max(1);
+    let cpu_estimated = cpu_source == "BIOS date estimate" || cpu_source == "Heuristic estimate";
     let (buffs, debuffs) = evaluate_buffs_debuffs(hw, &components, bios_is_fresh(hw.bios_date, today), remaining_months);
 
     LifecycleReport {
@@ -168,6 +170,7 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
         bottleneck,
         rpg_class,
         level,
+        cpu_estimated,
         buffs,
         debuffs,
         components,
