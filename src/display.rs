@@ -247,7 +247,6 @@ pub fn render_gaming(
         info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
-        info.push(kv(&pal, "Models", &c.recommended_models));
         info.push(format!(
             "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
             pal.accent,
@@ -394,7 +393,6 @@ pub fn render_classic(
         info.push(kv(&pal, "AI Tier", &format!("{} [{}]", c.ai_tier, c.ai_backend)));
         info.push(kv(&pal, "GPU LLM", &c.max_gpu_llm));
         info.push(kv(&pal, "Hybrid", &c.max_hybrid_llm));
-        info.push(kv(&pal, "Models", &c.recommended_models));
         info.push(format!(
             "{}LLM Fit @ {} ctx{} {}(weights + FP16 KV + 0.8G overhead){}",
             pal.accent,

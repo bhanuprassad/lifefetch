@@ -18,9 +18,9 @@ cargo install --git https://github.com/bhanuprassad/lifefetch
 brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
 ```
 
-**Prebuilt Linux `x86_64` Binary (`v0.2.0`):**
+**Prebuilt Linux `x86_64` Binary (`v0.2.1`):**
 ```bash
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.0/lifefetch-v0.2.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.1/lifefetch-v0.2.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
 ```
 
 **Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
@@ -96,7 +96,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
     ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 5.2/15.3 GiB
     ║  ║   ▀   ▀   ▀   ║  ║      Storage: SSDPEKKF010T8 NVMe INTEL 1024GB (1024 GB)
     ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 90% cap • profile: quiet
-    ║   ╔╩═══════════╩╗   ║      Uptime: 12h 47m
+    ║   ╔╩═══════════╩╗   ║      Uptime: 13h 9m
     ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
      ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
        ╚═══════════════╝         HP: [♡♡♡♡♡♡♡♡♡♡] 0/72 MOS (0%) [EXPIRED]
@@ -115,8 +115,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
                                  Rig Specs: 4C/8T • 15 GiB RAM • All-Flash SSD
                                  AI Tier: CPU-Only Inference [SYCL / Vulkan (Intel)]
                                  GPU LLM: N/A (no high-VRAM GPU)
-                                 Hybrid: Up to 8B (CPU Q4)
-                                 Models: Llama 3.2 3B • Qwen 2.5 3B/7B • Phi-3 Mini
+                                 Hybrid: Up to 14B (CPU Q4)
                                  LLM Fit @ 8k ctx (weights + FP16 KV + 0.8G overhead)
                                  Mistral 7B    Q4_K_M: 4.4+1.0KV=6.2G [CPU]  |  Q8: 7.7+1.0KV=9.5G [CPU]
                                  Llama 3.1 8B  Q4_K_M: 4.9+1.0KV=6.7G [CPU]  |  Q8: 8.5+1.0KV=10.3G [CPU]

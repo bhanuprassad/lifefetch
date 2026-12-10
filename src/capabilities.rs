@@ -48,9 +48,9 @@ pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> Capabi
     let gaming_summary = g_parts.join(" • ");
 
     let ai_backend = detect_ai_backend(&gpu_lower, &hw.cpu_model);
-    let (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models) =
-        score_local_ai(vram_gb, ram_gb, &ai_backend);
     let llm_models = evaluate_model_fits(vram_gb, ram_gb, context_length);
+    let (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models) =
+        summarize_local_ai(vram_gb, &ai_backend, &llm_models);
 
     CapabilitiesReport {
         gaming_tier,
@@ -69,6 +69,7 @@ pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> Capabi
 
 struct ModelSpec {
     name: &'static str,
+    size_label: &'static str,
     q4_weights_gb: f64,
     q8_weights_gb: f64,
     layers: u32,
@@ -79,6 +80,7 @@ struct ModelSpec {
 const POPULAR_MODELS: [ModelSpec; 5] = [
     ModelSpec {
         name: "Mistral 7B",
+        size_label: "7B",
         q4_weights_gb: 4.4,
         q8_weights_gb: 7.7,
         layers: 32,
@@ -87,6 +89,7 @@ const POPULAR_MODELS: [ModelSpec; 5] = [
     },
     ModelSpec {
         name: "Llama 3.1 8B",
+        size_label: "8B",
         q4_weights_gb: 4.9,
         q8_weights_gb: 8.5,
         layers: 32,
@@ -95,6 +98,7 @@ const POPULAR_MODELS: [ModelSpec; 5] = [
     },
     ModelSpec {
         name: "Qwen 2.5 14B",
+        size_label: "14B",
         q4_weights_gb: 9.0,
         q8_weights_gb: 15.7,
         layers: 48,
@@ -103,6 +107,7 @@ const POPULAR_MODELS: [ModelSpec; 5] = [
     },
     ModelSpec {
         name: "Qwen 2.5 32B",
+        size_label: "32B",
         q4_weights_gb: 19.9,
         q8_weights_gb: 34.8,
         layers: 64,
@@ -111,6 +116,7 @@ const POPULAR_MODELS: [ModelSpec; 5] = [
     },
     ModelSpec {
         name: "Llama 3.1 70B",
+        size_label: "70B",
         q4_weights_gb: 42.5,
         q8_weights_gb: 75.0,
         layers: 80,
@@ -246,78 +252,93 @@ fn detect_ai_backend(gpu_lower: &str, cpu_lower: &str) -> String {
     }
 }
 
-fn score_local_ai(
+fn size_label_for_model(name: &str) -> &'static str {
+    POPULAR_MODELS
+        .iter()
+        .find(|m| m.name == name)
+        .map(|m| m.size_label)
+        .unwrap_or("?")
+}
+
+fn summarize_local_ai(
     vram_gb: Option<f64>,
-    ram_gb: f64,
     backend: &str,
+    llm_models: &[ModelFit],
 ) -> (String, String, String, String) {
     let vram = vram_gb.unwrap_or(0.0);
 
-    if vram >= 40.0 {
-        return (
-            "AI Workstation (40+ GiB VRAM)".to_string(),
-            "Up to 70B (Q4_K_M)".to_string(),
-            format!("Up to 120B+ (with {:.0} GiB RAM)", ram_gb),
-            "Llama 3.3 70B • Qwen 2.5 72B • DeepSeek-R1 70B • Flux.1".to_string(),
-        );
-    }
-    if vram >= 20.0 {
-        return (
-            format!("Enthusiast GPU ({:.0} GiB VRAM)", vram),
-            "Up to 32B (Q4_K_M) / 14B (Q8)".to_string(),
-            if ram_gb >= 30.0 {
-                "Up to 70B (Q4 w/ CPU offload)".to_string()
-            } else {
-                "Up to 32B (Q4)".to_string()
-            },
-            "Qwen 2.5 32B • DeepSeek-R1 32B • Llama 3.1 8B • SDXL / Flux".to_string(),
-        );
-    }
-    if vram >= 11.0 {
-        return (
-            format!("Mid-Range AI ({:.0} GiB VRAM)", vram),
-            "Up to 14B (Q4_K_M)".to_string(),
-            "Up to 32B (Q4 w/ CPU offload)".to_string(),
-            "Qwen 2.5 14B • Llama 3.1 8B • Gemma 2 9B • SDXL".to_string(),
-        );
-    }
-    if vram >= 7.0 {
-        return (
-            format!("Entry AI GPU ({:.0} GiB VRAM)", vram),
-            "Up to 8B (Q4_K_M)".to_string(),
-            "Up to 14B (Q4 w/ CPU offload)".to_string(),
-            "Llama 3.1 8B • Qwen 2.5 7B • Phi-4 Mini • SD 1.5".to_string(),
-        );
-    }
-    if vram >= 3.5 && backend.contains("CUDA") {
-        return (
-            format!("Light GPU / Hybrid ({:.0} GiB VRAM)", vram),
-            "Up to 3B-4B (Q4_K_M)".to_string(),
-            if ram_gb >= 24.0 {
-                "Up to 14B (Q4 CPU+GPU hybrid)".to_string()
-            } else {
-                "Up to 7B (Q4 CPU+GPU hybrid)".to_string()
-            },
-            "Qwen 2.5 3B • Llama 3.2 3B • Phi-3 Mini (7B hybrid)".to_string(),
-        );
-    }
-
-    // CPU-only fallback
-    let cpu_max = if ram_gb >= 60.0 {
-        "Up to 32B-70B (CPU Q4)"
-    } else if ram_gb >= 28.0 {
-        "Up to 14B (CPU Q4)"
-    } else if ram_gb >= 14.0 {
-        "Up to 8B (CPU Q4)"
+    let ai_tier = if vram >= 40.0 {
+        "AI Workstation (40+ GiB VRAM)".to_string()
+    } else if vram >= 20.0 {
+        format!("Enthusiast GPU ({:.0} GiB VRAM)", vram)
+    } else if vram >= 11.0 {
+        format!("Mid-Range AI ({:.0} GiB VRAM)", vram)
+    } else if vram >= 7.0 {
+        format!("Entry AI GPU ({:.0} GiB VRAM)", vram)
+    } else if vram >= 3.5 && backend.contains("CUDA") {
+        format!("Light GPU / Hybrid ({:.0} GiB VRAM)", vram)
+    } else if vram >= 3.5 {
+        format!("Entry GPU ({:.0} GiB VRAM)", vram)
     } else {
-        "Up to 3B (CPU Q4)"
+        "CPU-Only Inference".to_string()
     };
-    (
-        "CPU-Only Inference".to_string(),
-        "N/A (no high-VRAM GPU)".to_string(),
-        cpu_max.to_string(),
-        "Llama 3.2 3B • Qwen 2.5 3B/7B • Phi-3 Mini".to_string(),
-    )
+
+    let is_gpu_fit = |v: &str| v == "GPU" || v == "GPU (Tight)";
+    let is_any_fit = |v: &str| v != "No Fit";
+
+    let max_gpu_q4 = llm_models
+        .iter()
+        .filter(|m| m.quant == "Q4_K_M" && is_gpu_fit(&m.verdict))
+        .last()
+        .map(|m| size_label_for_model(&m.model));
+    let max_gpu_q8 = llm_models
+        .iter()
+        .filter(|m| m.quant == "Q8" && is_gpu_fit(&m.verdict))
+        .last()
+        .map(|m| size_label_for_model(&m.model));
+
+    let max_gpu_llm = if vram_gb.is_none() {
+        "N/A (no high-VRAM GPU)".to_string()
+    } else {
+        match (max_gpu_q4, max_gpu_q8) {
+            (Some(q4), Some(q8)) if q4 != q8 => format!("Up to {} (Q4_K_M) / {} (Q8)", q4, q8),
+            (Some(q4), Some(_)) => format!("Up to {} (Q4_K_M / Q8)", q4),
+            (Some(q4), None) => format!("Up to {} (Q4_K_M)", q4),
+            (None, _) => "Up to 3B-4B (Q4_K_M)".to_string(),
+        }
+    };
+
+    let max_any_q4 = llm_models
+        .iter()
+        .filter(|m| m.quant == "Q4_K_M" && is_any_fit(&m.verdict))
+        .last()
+        .map(|m| size_label_for_model(&m.model));
+
+    let max_hybrid_llm = if vram_gb.is_some() {
+        match max_any_q4 {
+            Some(size) => format!("Up to {} (Q4 w/ CPU offload)", size),
+            None => "Up to 3B-4B (Q4 w/ CPU offload)".to_string(),
+        }
+    } else {
+        match max_any_q4 {
+            Some(size) => format!("Up to {} (CPU Q4)", size),
+            None => "Up to 3B (CPU Q4)".to_string(),
+        }
+    };
+
+    let fitting_models: Vec<&str> = llm_models
+        .iter()
+        .filter(|m| m.quant == "Q4_K_M" && is_any_fit(&m.verdict))
+        .map(|m| m.model.as_str())
+        .collect();
+
+    let recommended_models = if fitting_models.is_empty() {
+        "Llama 3.2 3B • Qwen 2.5 3B • Phi-3 Mini".to_string()
+    } else {
+        fitting_models.join(" • ")
+    };
+
+    (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models)
 }
 
 #[cfg(test)]
@@ -369,7 +390,22 @@ mod tests {
         hw.gpu_vram_mb = Some(4096);
         let caps = evaluate_capabilities(&hw, 8192);
         assert_eq!(caps.gaming_tier, "1080p Low-Med / eSports");
-        assert!(caps.max_hybrid_llm.contains("14B"));
+        assert!(caps.max_hybrid_llm.contains("32B"));
+    }
+
+    #[test]
+    fn cpu_only_16gb_hybrid_matches_model_table_across_contexts() {
+        let mut hw = base_hw();
+        hw.gpus = vec!["Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620]".to_string()];
+        hw.gpu_vram_mb = None;
+        hw.mem_total_mb = 15680; // ~15.3 GiB
+        let caps_8k = evaluate_capabilities(&hw, 8192);
+        assert_eq!(caps_8k.max_hybrid_llm, "Up to 14B (CPU Q4)");
+        assert!(caps_8k.recommended_models.contains("Qwen 2.5 14B"));
+
+        let caps_32k = evaluate_capabilities(&hw, 32768);
+        assert_eq!(caps_32k.max_hybrid_llm, "Up to 8B (CPU Q4)");
+        assert!(!caps_32k.recommended_models.contains("Qwen 2.5 14B"));
     }
 
     #[test]
