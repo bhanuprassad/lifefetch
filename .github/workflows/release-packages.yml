@@ -1,0 +1,104 @@
+name: Linux packages (.deb / .rpm)
+
+# Builds .deb and .rpm packages for x86_64 and aarch64 and attaches them, plus
+# SHA256 sums, to the GitHub release for the pushed v* tag.
+#
+# This workflow does NOT build the existing prebuilt tarball
+# (lifefetch-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz); that is still uploaded by hand.
+# If the release for the tag does not exist yet, this workflow creates it (with
+# auto-generated notes); if you create the release first, it just adds assets.
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Manual dry run: builds the packages and keeps them as workflow artifacts only.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_DEB_VERSION: "3.6.0"
+  CARGO_GENERATE_RPM_VERSION: "0.19.0"
+
+jobs:
+  package:
+    name: Package (${{ matrix.arch }})
+    # Built on the oldest LTS runners so the packages require an older glibc
+    # (Ubuntu 22.04 = glibc 2.35) and install on Debian 12+, Ubuntu 22.04+,
+    # Fedora, RHEL/Alma/Rocky 9 and openSUSE.
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write # needed to upload release assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm # native Arm runner (free for public repos), no cross-compile
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install packaging tools
+        run: |
+          rustc --version
+          cargo install --locked cargo-deb --version "$CARGO_DEB_VERSION"
+          cargo install --locked cargo-generate-rpm --version "$CARGO_GENERATE_RPM_VERSION"
+
+      - name: Check tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cargo_version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+          if [ "v$cargo_version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $cargo_version" >&2
+            exit 1
+          fi
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Build .deb
+        run: cargo deb --no-build --output dist/
+
+      - name: Build .rpm
+        run: |
+          mkdir -p dist
+          cargo generate-rpm --output dist/
+
+      - name: Checksums and listing
+        working-directory: dist
+        run: |
+          ls -l
+          sha256sum *.deb *.rpm | tee "SHA256SUMS-${{ matrix.arch }}.txt"
+          dpkg-deb -I ./*.deb
+          dpkg-deb -c ./*.deb
+
+      - name: Smoke-test the .deb
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          lifefetch --version
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes || gh release view "$TAG" >/dev/null
+          fi
+          gh release upload "$TAG" dist/* --clobber
