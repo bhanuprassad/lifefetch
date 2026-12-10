@@ -18,9 +18,9 @@ cargo install --git https://github.com/bhanuprassad/lifefetch
 brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
 ```
 
-**Prebuilt Linux `x86_64` Binary (`v0.2.1`):**
+**Prebuilt Linux `x86_64` Binary (`v0.2.3`):**
 ```bash
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.1/lifefetch-v0.2.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.3/lifefetch-v0.2.3-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
 ```
 
 **Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
@@ -37,14 +37,14 @@ mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.g
 **Debian / Ubuntu (`.deb`, `x86_64` and `arm64`):**
 ```bash
 # Set VER to the latest release that lists .deb/.rpm files under Assets
-VER=0.2.2
+VER=0.2.3
 curl -fsSLO https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch_${VER}-1_amd64.deb   # arm64: ..._arm64.deb
 sudo apt install ./lifefetch_${VER}-1_amd64.deb
 ```
 
 **Fedora / RHEL / openSUSE (`.rpm`, `x86_64` and `aarch64`):**
 ```bash
-VER=0.2.2
+VER=0.2.3
 sudo dnf install https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch-${VER}-1.x86_64.rpm   # aarch64: ...-1.aarch64.rpm
 ```
 Each release also lists `SHA256SUMS-x86_64.txt` and `SHA256SUMS-aarch64.txt`; verify with `sha256sum -c`.
