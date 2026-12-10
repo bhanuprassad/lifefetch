@@ -2,7 +2,7 @@ class Lifefetch < Formula
   desc "Gaming-HUD and neofetch-style CLI that estimates hardware EOL and remaining life"
   homepage "https://github.com/bhanuprassad/lifefetch"
   url "https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.0.tar.gz"
-  sha256 "fadbbac5b5020416a716107d306709c87e6252912c795a96851953b1cfcd94e2"
+  sha256 "9966b577735d42656a1e0683b5c3326a090f67e272a36fb0f1d93db0c3debca6"
   license "MIT"
   head "https://github.com/bhanuprassad/lifefetch.git", branch: "main"
 
