@@ -77,6 +77,50 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
 
 </details>
 
+### Omarchy Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
+
+Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with battery telemetry and firmware charge-cap detection.
+
+![Lifefetch on Omarchy Linux showing the color gaming HUD, battery telemetry, component HP, and capabilities](docs/omarchy-demo.png)
+
+<details>
+<summary>Text output</summary>
+
+```text
+       ╔═══════════════╗         bhanu@yash  [LVL 9 • Field Runner]
+     ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
+    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Omarchy (x86_64)
+    ║    █  ▀▀   ▀▀  █    ║      Rig: Dell Inc. XPS 13 9380 (Laptop)
+    ║  ╔═╩═══════════╩═╗  ║      CPU: Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (4C/8T)
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620]
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 4.9/15.3 GiB
+    ║  ║   ▀   ▀   ▀   ║  ║      Storage: SSDPEKKF010T8 NVMe INTEL 1024GB (1024 GB)
+    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 0 cycles • 90% cap
+    ║   ╔╩═══════════╩╗   ║      Uptime: 11h 59m
+    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
+     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
+       ╚═══════════════╝         HP: [♡♡♡♡♡♡♡♡♡♡] 0/72 MOS (0%) [EXPIRED]
+        [ HARDWARE HUD ]         Timeline: Born Oct 2017 (9y 2m old) → EOL Oct 2023 (expired 3y 2m ago)
+                                 Limiter: CPU / Platform (expired 3y 2m ago)
+                                 Buffs: + All-Flash NVMe/SSD
+                                 Debuffs: ! Battery Wear (44% Max HP)  ! CPU / Platform Past Rated EOL  ! Storage Past Rated EOL  ! Battery (BAT0) Past Rated EOL
+
+                                 ══[ COMPONENT HP ]════════════════════════════
+                                 CPU / Platform: [░░░░░░░░░░]   0% | EOL Oct 2023 | expired 3y 2m ago
+                                 Storage: [░░░░░░░░░░]   0% | EOL Oct 2023 | expired 3y 2m ago
+                                 Battery (BAT0): [░░░░░░░░░░]   0% | EOL Dec 2026 | expired < 1 month ago
+
+                                 ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
+                                 Gaming: [███░░░░░░░] Indie / 2D / Retro (720p-1080p) (28/100)
+                                 Rig Specs: 4C/8T • 15 GiB RAM • All-Flash SSD
+                                 AI Tier: CPU-Only Inference [SYCL / Vulkan (Intel)]
+                                 GPU LLM: N/A (no high-VRAM GPU)
+                                 Hybrid: Up to 8B (CPU Q4)
+                                 Models: Llama 3.2 3B • Qwen 2.5 3B/7B • Phi-3 Mini
+```
+
+</details>
+
 ### Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
 
 ![Lifefetch on Linux showing the color gaming HUD, component HP, and gaming/AI capabilities](assets/demo.png)
