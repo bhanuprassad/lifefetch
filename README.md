@@ -34,6 +34,27 @@ mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.g
 ```
 *(If `makepkg -si` hits mirror 404s while fetching `cargo`/`rust`, sync your system packages first with `omarchy update` on Omarchy or `sudo pacman -Syu` on Arch.)*
 
+**Debian / Ubuntu (`.deb`, `x86_64` and `arm64`):**
+```bash
+# Set VER to the latest release that lists .deb/.rpm files under Assets
+VER=0.2.2
+curl -fsSLO https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch_${VER}-1_amd64.deb   # arm64: ..._arm64.deb
+sudo apt install ./lifefetch_${VER}-1_amd64.deb
+```
+
+**Fedora / RHEL / openSUSE (`.rpm`, `x86_64` and `aarch64`):**
+```bash
+VER=0.2.2
+sudo dnf install https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch-${VER}-1.x86_64.rpm   # aarch64: ...-1.aarch64.rpm
+```
+Each release also lists `SHA256SUMS-x86_64.txt` and `SHA256SUMS-aarch64.txt`; verify with `sha256sum -c`.
+
+**Fedora COPR** *(coming soon — available once the COPR project is published; see [packaging/COPR.md](packaging/COPR.md))*:
+```bash
+sudo dnf copr enable bhanuprassad/lifefetch
+sudo dnf install lifefetch
+```
+
 ---
 
 ## Demo
