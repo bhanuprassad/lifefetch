@@ -79,35 +79,35 @@ Captured on an Apple M4 Pro Mac with the username and hostname redacted.
 
 ### Omarchy Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
 
-Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with battery telemetry and firmware charge-cap detection.
+Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with battery telemetry, firmware charge-cap detection, and per-model LLM KV-cache fit verdicts (`v0.2.0`).
 
-![Lifefetch on Omarchy Linux showing the color gaming HUD, battery telemetry, component HP, and capabilities](docs/omarchy-demo.png)
+![Lifefetch on Omarchy Linux showing the color gaming HUD, battery telemetry, component HP, and per-model LLM fit verdicts](docs/omarchy-demo.png)
 
 <details>
 <summary>Text output</summary>
 
 ```text
-       ╔═══════════════╗         bhanu@yash  [LVL 9 • Field Runner]
+       ╔═══════════════╗         bhanu@yash  [LVL 8 • Field Runner]
      ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
     ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Omarchy (x86_64)
     ║    █  ▀▀   ▀▀  █    ║      Rig: Dell Inc. XPS 13 9380 (Laptop)
     ║  ╔═╩═══════════╩═╗  ║      CPU: Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (4C/8T)
     ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620]
-    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 4.9/15.3 GiB
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 5.1/15.3 GiB
     ║  ║   ▀   ▀   ▀   ║  ║      Storage: SSDPEKKF010T8 NVMe INTEL 1024GB (1024 GB)
-    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 0 cycles • 90% cap
-    ║   ╔╩═══════════╩╗   ║      Uptime: 11h 59m
+    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 90% cap
+    ║   ╔╩═══════════╩╗   ║      Uptime: 12h 34m
     ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
      ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
        ╚═══════════════╝         HP: [♡♡♡♡♡♡♡♡♡♡] 0/72 MOS (0%) [EXPIRED]
-        [ HARDWARE HUD ]         Timeline: Born Oct 2017 (9y 2m old) → EOL Oct 2023 (expired 3y 2m ago)
-                                 Limiter: CPU / Platform (expired 3y 2m ago)
+        [ HARDWARE HUD ]         Timeline: Born Aug 2018 (8y 4m old) → EOL Aug 2024 (expired 2y 4m ago)
+                                 Limiter: CPU / Platform (expired 2y 4m ago)
                                  Buffs: + All-Flash NVMe/SSD
                                  Debuffs: ! Battery Wear (44% Max HP)  ! CPU / Platform Past Rated EOL  ! Storage Past Rated EOL  ! Battery (BAT0) Past Rated EOL
 
                                  ══[ COMPONENT HP ]════════════════════════════
-                                 CPU / Platform: [░░░░░░░░░░]   0% | EOL Oct 2023 | expired 3y 2m ago
-                                 Storage: [░░░░░░░░░░]   0% | EOL Oct 2023 | expired 3y 2m ago
+                                 CPU / Platform: [░░░░░░░░░░]   0% | EOL Aug 2024 | expired 2y 4m ago
+                                 Storage: [░░░░░░░░░░]   0% | EOL Aug 2024 | expired 2y 4m ago
                                  Battery (BAT0): [░░░░░░░░░░]   0% | EOL Dec 2026 | expired < 1 month ago
 
                                  ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
@@ -117,6 +117,12 @@ Captured on a Dell XPS 13 9380 laptop running Omarchy Linux (`x86_64`) with batt
                                  GPU LLM: N/A (no high-VRAM GPU)
                                  Hybrid: Up to 8B (CPU Q4)
                                  Models: Llama 3.2 3B • Qwen 2.5 3B/7B • Phi-3 Mini
+                                 LLM Fit @ 8k ctx (weights + FP16 KV + 0.8G overhead)
+                                 Mistral 7B    Q4_K_M: 4.4+1.0KV=6.2G [CPU]  |  Q8: 7.7+1.0KV=9.5G [CPU]
+                                 Llama 3.1 8B  Q4_K_M: 4.9+1.0KV=6.7G [CPU]  |  Q8: 8.5+1.0KV=10.3G [CPU]
+                                 Qwen 2.5 14B  Q4_K_M: 9.0+1.5KV=11.3G [CPU]  |  Q8: 15.7+1.5KV=18.0G [No Fit]
+                                 Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [No Fit]  |  Q8: 34.8+2.0KV=37.6G [No Fit]
+                                 Llama 3.1 70B Q4_K_M: 42.5+2.5KV=45.8G [No Fit]  |  Q8: 75.0+2.5KV=78.3G [No Fit]
 ```
 
 </details>
