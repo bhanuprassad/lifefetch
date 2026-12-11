@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           lifefetch
-Version:        0.2.3
+Version:        0.2.4
 Release:        1%{?dist}
 Summary:        Gaming-HUD and neofetch-style CLI that estimates hardware EOL and local LLM fit
 
@@ -41,6 +41,9 @@ install -Dpm 0755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 %{_bindir}/%{name}
 
 %changelog
+* Fri Dec 11 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.4-1
+- Reframe hardware era & lifecycle (Prime/Mature/Late Cycle/Veteran), 9y desktop window, separate physical wear, and add --roast flag
+
 * Thu Dec 10 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.3-1
 - Add per-card multi-GPU detection, grouped GPU display, and pooled-VRAM LLM fit
 

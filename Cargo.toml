@@ -1,6 +1,6 @@
 [package]
 name = "lifefetch"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "A neofetch-style CLI tool that inspects system hardware, estimates End-of-Life (EOL), and calculates remaining hardware lifespan."
 license = "MIT"
