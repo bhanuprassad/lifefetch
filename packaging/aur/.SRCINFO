@@ -1,6 +1,6 @@
 pkgbase = lifefetch
 	pkgdesc = Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator
-	pkgver = 0.2.3
+	pkgver = 0.2.4
 	pkgrel = 1
 	url = https://github.com/bhanuprassad/lifefetch
 	arch = x86_64
@@ -11,7 +11,7 @@ pkgbase = lifefetch
 	depends = glibc
 	optdepends = pciutils: GPU model detection via lspci
 	options = !debug
-	source = lifefetch-0.2.3.tar.gz::https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.3.tar.gz
-	sha256sums = 071fc9f56debe397d83c8e3d3ba1badcd468899552a095f6f8a59abc49c0260f
+	source = lifefetch-0.2.4.tar.gz::https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.4.tar.gz
+	sha256sums = 9b5c77bc5d3371be50321fab4f6b7d5b1ef1cb45b1e100620df8308dedbc1474
 
 pkgname = lifefetch

@@ -1,6 +1,6 @@
 pkgbase = lifefetch-bin
 	pkgdesc = Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator (prebuilt binary)
-	pkgver = 0.2.3
+	pkgver = 0.2.4
 	pkgrel = 1
 	url = https://github.com/bhanuprassad/lifefetch
 	arch = x86_64
@@ -12,9 +12,9 @@ pkgbase = lifefetch-bin
 	conflicts = lifefetch
 	options = !strip
 	options = !debug
-	source = lifefetch-0.2.3-x86_64.tar.gz::https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.3/lifefetch-v0.2.3-x86_64-unknown-linux-gnu.tar.gz
-	source = lifefetch-LICENSE-0.2.3::https://raw.githubusercontent.com/bhanuprassad/lifefetch/v0.2.3/LICENSE
-	sha256sums = c18307b2c769342181e3f7a053b40e63f77f3ac436f1ce0d74cffc8a85dfb175
+	source = lifefetch-0.2.4-x86_64.tar.gz::https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.4/lifefetch-v0.2.4-x86_64-unknown-linux-gnu.tar.gz
+	source = lifefetch-LICENSE-0.2.4::https://raw.githubusercontent.com/bhanuprassad/lifefetch/v0.2.4/LICENSE
+	sha256sums = 1801685d513dfedbbc806c281e724e2c2e8f8734d34911fd071d92bbfa76c2b0
 	sha256sums = d46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8
 
 pkgname = lifefetch-bin

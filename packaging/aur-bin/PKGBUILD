@@ -1,7 +1,7 @@
 # Maintainer: Bhanu Pilleti <bhanuprassad@users.noreply.github.com>
 pkgname=lifefetch-bin
 _pkgname=lifefetch
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
 pkgdesc="Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator (prebuilt binary)"
 arch=('x86_64')
@@ -17,7 +17,7 @@ source=(
   "$_pkgname-LICENSE-$pkgver::https://raw.githubusercontent.com/bhanuprassad/$_pkgname/v$pkgver/LICENSE"
 )
 sha256sums=(
-  'c18307b2c769342181e3f7a053b40e63f77f3ac436f1ce0d74cffc8a85dfb175'
+  '1801685d513dfedbbc806c281e724e2c2e8f8734d34911fd071d92bbfa76c2b0'
   'd46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8'
 )
 

@@ -1,6 +1,6 @@
 # Maintainer: Bhanu Pilleti <bhanuprassad@users.noreply.github.com>
 pkgname=lifefetch
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
 pkgdesc="Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator"
 arch=('x86_64' 'aarch64')
@@ -11,7 +11,7 @@ makedepends=('cargo')
 optdepends=('pciutils: GPU model detection via lspci')
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('071fc9f56debe397d83c8e3d3ba1badcd468899552a095f6f8a59abc49c0260f')
+sha256sums=('9b5c77bc5d3371be50321fab4f6b7d5b1ef1cb45b1e100620df8308dedbc1474')
 
 prepare() {
   cd "$pkgname-$pkgver"
