@@ -17,7 +17,7 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(no_color: bool, status: LifeStatus) -> Self {
+    pub fn new(no_color: bool, status: LifeStatus, roast: bool) -> Self {
         if no_color {
             return Self {
                 accent: "",
@@ -31,10 +31,19 @@ impl Palette {
                 reset: "",
             };
         }
-        let status_color = match status {
-            LifeStatus::Healthy => "\x1b[1;32m",
-            LifeStatus::Aging => "\x1b[1;33m",
-            LifeStatus::NearEol | LifeStatus::PastEol => "\x1b[1;31m",
+        let status_color = if roast {
+            match status {
+                LifeStatus::Healthy => "\x1b[1;32m",
+                LifeStatus::Aging => "\x1b[1;33m",
+                LifeStatus::NearEol | LifeStatus::PastEol => "\x1b[1;31m",
+            }
+        } else {
+            match status {
+                LifeStatus::Healthy => "\x1b[1;32m",
+                LifeStatus::Aging => "\x1b[1;36m",
+                LifeStatus::NearEol => "\x1b[1;33m",
+                LifeStatus::PastEol => "\x1b[1;33m", // warm gold for Silicon Veteran
+            }
         };
         Self {
             accent: "\x1b[1;36m",
@@ -84,6 +93,24 @@ const CLASSIC_LOGO: [&str; 15] = [
     r"     |  |  o  o  o  |  |     ",
     r"      \  '--'   '--'  /      ",
     r"       '-------------'       ",
+    r"      HARDWARE LIFECYCLE     ",
+];
+
+const CLASSIC_LOGO_ROAST: [&str; 15] = [
+    r"       .-------------.       ",
+    r"      /  .--.   .--.  \      ",
+    r"     |  |    \_/    |  |     ",
+    r"   .-+--+-----------+--+-.   ",
+    r"  |  |  _  _  _  _  _  |  |  ",
+    r"  |  | | || || || || | |  |  ",
+    r"  |  | |_||_||_||_||_| |  |  ",
+    r"  |  |   LIFE  FETCH   |  |  ",
+    r"  |  |  /\    /\    /\ |  |  ",
+    r"  |  | /  \__/  \__/  \|  |  ",
+    r"   '-+--+-----------+--+-'   ",
+    r"     |  |  o  o  o  |  |     ",
+    r"      \  '--'   '--'  /      ",
+    r"       '-------------'       ",
     r"         HARDWARE EOL        ",
 ];
 
@@ -93,8 +120,9 @@ pub fn render_gaming(
     caps: Option<&CapabilitiesReport>,
     no_color: bool,
     verbose: bool,
+    roast: bool,
 ) -> String {
-    let pal = Palette::new(no_color, report.status);
+    let pal = Palette::new(no_color, report.status, roast);
     let mut info: Vec<String> = Vec::new();
 
     // Header
@@ -158,44 +186,91 @@ pub fn render_gaming(
 
     info.push(kv(&pal, "Uptime", &format_uptime(hw.uptime_secs)));
 
-    // Gaming HP & Lifecycle HUD
+    // Gaming Era / Lifecycle HUD
     info.push(String::new());
-    info.push(format!("{}══[ HARDWARE HP & EOL ]═══════════════════════{}", pal.accent, pal.reset));
-
-    let hearts = render_hearts(report.remaining_pct, 10, &pal);
-    let hp_now = report.remaining_months.max(0);
-    let status_tag = match report.status {
-        LifeStatus::Healthy => "HEALTHY",
-        LifeStatus::Aging => "AGING",
-        LifeStatus::NearEol => "CRITICAL",
-        LifeStatus::PastEol => "EXPIRED",
-    };
-    info.push(kv(
-        &pal,
-        "HP",
-        &format!(
-            "{} {}{}/{} MOS ({:.0}%) [{}]{}",
-            hearts, pal.status, hp_now, report.total_months, report.remaining_pct, status_tag, pal.reset
-        ),
-    ));
-
-    let rem_str = if report.remaining_months > 0 {
-        format!("{} left", format_months_duration(report.remaining_months))
+    if roast {
+        info.push(format!("{}══[ HARDWARE HP & EOL ]═══════════════════════{}", pal.accent, pal.reset));
+        let hearts = render_hearts(report.remaining_pct, 10, &pal);
+        let hp_now = report.remaining_months.max(0);
+        let status_tag = match report.status {
+            LifeStatus::Healthy => "HEALTHY",
+            LifeStatus::Aging => "AGING",
+            LifeStatus::NearEol => "CRITICAL",
+            LifeStatus::PastEol => "EXPIRED",
+        };
+        info.push(kv(
+            &pal,
+            "HP",
+            &format!(
+                "{} {}{}/{} MOS ({:.0}%) [{}]{}",
+                hearts, pal.status, hp_now, report.total_months, report.remaining_pct, status_tag, pal.reset
+            ),
+        ));
+        let rem_str = if report.remaining_months > 0 {
+            format!("{} left", format_months_duration(report.remaining_months))
+        } else {
+            format!("expired {} ago", format_months_duration(report.remaining_months))
+        };
+        info.push(kv(
+            &pal,
+            "Timeline",
+            &format!(
+                "Born {} ({} old) → EOL {} ({})",
+                report.platform_birth.format_ym(),
+                format_months_duration(report.platform_age_months),
+                report.system_eol.format_ym(),
+                rem_str
+            ),
+        ));
+        info.push(kv(&pal, "Limiter", &report.roast_bottleneck));
     } else {
-        format!("expired {} ago", format_months_duration(report.remaining_months))
-    };
-    info.push(kv(
-        &pal,
-        "Timeline",
-        &format!(
-            "Born {} ({} old) → EOL {} ({})",
-            report.platform_birth.format_ym(),
-            format_months_duration(report.platform_age_months),
-            report.system_eol.format_ym(),
-            rem_str
-        ),
-    ));
-    info.push(kv(&pal, "Limiter", &report.bottleneck));
+        info.push(format!("{}══[ HARDWARE ERA & LIFECYCLE ]════════════════{}", pal.accent, pal.reset));
+        if report.remaining_months > 0 {
+            let hearts = render_hearts(report.remaining_pct, 10, &pal);
+            let status_tag = report.status.as_str().to_uppercase();
+            info.push(kv(
+                &pal,
+                "Era",
+                &format!(
+                    "{} {}{}/{} MOS ({:.0}%) [{}]{}",
+                    hearts, pal.status, report.remaining_months, report.total_months, report.remaining_pct, status_tag, pal.reset
+                ),
+            ));
+        } else {
+            let stars = format!("[{}{}{}]", pal.status, "★".repeat(10), pal.reset);
+            info.push(kv(
+                &pal,
+                "Era",
+                &format!(
+                    "{} {}+{} overtime [VETERAN]{}",
+                    stars,
+                    pal.status,
+                    format_months_duration(report.overtime_months),
+                    pal.reset
+                ),
+            ));
+        }
+
+        let rem_str = if report.remaining_months > 0 {
+            format!("{} left", format_months_duration(report.remaining_months))
+        } else {
+            format!("+{} overtime", format_months_duration(report.overtime_months))
+        };
+        info.push(kv(
+            &pal,
+            "Timeline",
+            &format!(
+                "CPU Launched {} ({} old) | Typical Lifecycle {} ({})",
+                report.platform_birth.format_ym(),
+                format_months_duration(report.platform_age_months),
+                report.system_eol.format_ym(),
+                rem_str
+            ),
+        ));
+        if let Some(wear) = &report.physical_wear {
+            info.push(kv(&pal, "Physical Wear", wear));
+        }
+    }
 
     if !report.buffs.is_empty() {
         let joined = report
@@ -207,9 +282,13 @@ pub fn render_gaming(
         info.push(kv(&pal, "Buffs", &joined));
     }
 
-    if !report.debuffs.is_empty() {
-        let joined = report
-            .debuffs
+    let active_debuffs = if roast {
+        &report.roast_debuffs
+    } else {
+        &report.debuffs
+    };
+    if !active_debuffs.is_empty() {
+        let joined = active_debuffs
             .iter()
             .map(|d| format!("{}! {}{}", pal.red, d, pal.reset))
             .collect::<Vec<_>>()
@@ -219,18 +298,25 @@ pub fn render_gaming(
 
     if verbose {
         info.push(String::new());
-        info.push(format!("{}══[ COMPONENT HP ]════════════════════════════{}", pal.accent, pal.reset));
+        if roast {
+            info.push(format!("{}══[ COMPONENT HP ]════════════════════════════{}", pal.accent, pal.reset));
+        } else {
+            info.push(format!("{}══[ COMPONENT LIFECYCLE ]═════════════════════{}", pal.accent, pal.reset));
+        }
         for c in &report.components {
             let bar = render_mini_bar(c.remaining_pct, 10, &pal, true);
             let rem = if c.remaining_months > 0 {
                 format!("{} left", format_months_duration(c.remaining_months))
-            } else {
+            } else if roast {
                 format!("expired {} ago", format_months_duration(c.remaining_months))
+            } else {
+                format!("+{} overtime", format_months_duration(c.remaining_months))
             };
+            let date_label = if roast { "EOL" } else { "Typical" };
             info.push(kv(
                 &pal,
                 &c.name,
-                &format!("{} {:>3.0}% | EOL {} | {}", bar, c.remaining_pct, c.eol_date.format_ym(), rem),
+                &format!("{} {:>3.0}% | {} {} | {}", bar, c.remaining_pct, date_label, c.eol_date.format_ym(), rem),
             ));
         }
     }
@@ -294,8 +380,9 @@ pub fn render_classic(
     caps: Option<&CapabilitiesReport>,
     no_color: bool,
     verbose: bool,
+    roast: bool,
 ) -> String {
-    let pal = Palette::new(no_color, report.status);
+    let pal = Palette::new(no_color, report.status, roast);
     let mut info: Vec<String> = Vec::new();
 
     let header = format!("{}{}@{}{}", pal.accent, hw.username, hw.hostname, pal.reset);
@@ -348,39 +435,81 @@ pub fn render_classic(
 
     info.push(String::new());
     info.push(format!("{}Hardware Lifecycle{}", pal.accent, pal.reset));
-    info.push(kv(
-        &pal,
-        "Est. Born",
-        &format!(
-            "{} ({} old)",
-            report.platform_birth.format_ym(),
-            format_months_duration(report.platform_age_months)
-        ),
-    ));
-    info.push(kv(&pal, "System EOL", &report.system_eol.format_ym()));
+    if roast {
+        info.push(kv(
+            &pal,
+            "Est. Born",
+            &format!(
+                "{} ({} old)",
+                report.platform_birth.format_ym(),
+                format_months_duration(report.platform_age_months)
+            ),
+        ));
+        info.push(kv(&pal, "System EOL", &report.system_eol.format_ym()));
 
-    let rem_str = if report.remaining_months > 0 {
-        format!(
-            "{}{} remaining ({}){}",
-            pal.status,
-            format_months_duration(report.remaining_months),
-            report.status.as_str(),
-            pal.reset
-        )
+        let rem_str = if report.remaining_months > 0 {
+            format!(
+                "{}{} remaining ({}){}",
+                pal.status,
+                format_months_duration(report.remaining_months),
+                report.status.roast_str(),
+                pal.reset
+            )
+        } else {
+            format!(
+                "{}Expired {} ago ({}){}",
+                pal.status,
+                format_months_duration(report.remaining_months),
+                report.status.roast_str(),
+                pal.reset
+            )
+        };
+        info.push(kv(&pal, "Remaining", &rem_str));
+
+        let bar = render_mini_bar(report.remaining_pct, 18, &pal, true);
+        info.push(kv(&pal, "Life Left", &format!("{} {:.0}%", bar, report.remaining_pct)));
+        info.push(kv(&pal, "Bottleneck", &report.roast_bottleneck));
     } else {
-        format!(
-            "{}Expired {} ago ({}){}",
-            pal.status,
-            format_months_duration(report.remaining_months),
-            report.status.as_str(),
-            pal.reset
-        )
-    };
-    info.push(kv(&pal, "Remaining", &rem_str));
+        info.push(kv(
+            &pal,
+            "CPU Launched",
+            &format!(
+                "{} ({} old)",
+                report.platform_birth.format_ym(),
+                format_months_duration(report.platform_age_months)
+            ),
+        ));
+        info.push(kv(&pal, "Typical Lifecycle", &report.system_eol.format_ym()));
 
-    let bar = render_mini_bar(report.remaining_pct, 18, &pal, true);
-    info.push(kv(&pal, "Life Left", &format!("{} {:.0}%", bar, report.remaining_pct)));
-    info.push(kv(&pal, "Bottleneck", &report.bottleneck));
+        let status_str = if report.remaining_months > 0 {
+            format!(
+                "{}{} remaining ({}){}",
+                pal.status,
+                format_months_duration(report.remaining_months),
+                report.status.as_str(),
+                pal.reset
+            )
+        } else {
+            format!(
+                "{}+{} overtime ({}){}",
+                pal.status,
+                format_months_duration(report.overtime_months),
+                report.status.as_str(),
+                pal.reset
+            )
+        };
+        info.push(kv(&pal, "Status", &status_str));
+
+        let bar = if report.remaining_months > 0 {
+            format!("{} {:.0}%", render_mini_bar(report.remaining_pct, 18, &pal, true), report.remaining_pct)
+        } else {
+            format!("[{}{}{}] Overtime", pal.status, "★".repeat(18), pal.reset)
+        };
+        info.push(kv(&pal, "Era Progress", &bar));
+        if let Some(wear) = &report.physical_wear {
+            info.push(kv(&pal, "Physical Wear", wear));
+        }
+    }
 
     if verbose {
         info.push(String::new());
@@ -388,13 +517,16 @@ pub fn render_classic(
         for c in &report.components {
             let rem = if c.remaining_months > 0 {
                 format!("{} left", format_months_duration(c.remaining_months))
-            } else {
+            } else if roast {
                 format!("expired {} ago", format_months_duration(c.remaining_months))
+            } else {
+                format!("+{} overtime", format_months_duration(c.remaining_months))
             };
+            let date_label = if roast { "EOL" } else { "Typical" };
             info.push(kv(
                 &pal,
                 &c.name,
-                &format!("EOL {} | {} | {}", c.eol_date.format_ym(), rem, c.note),
+                &format!("{} {} | {} | {}", date_label, c.eol_date.format_ym(), rem, c.note),
             ));
         }
     }
@@ -443,7 +575,8 @@ pub fn render_classic(
         info.push(color_swatches());
     }
 
-    join_columns(&CLASSIC_LOGO, &info, pal.status, pal.reset)
+    let logo = if roast { &CLASSIC_LOGO_ROAST } else { &CLASSIC_LOGO };
+    join_columns(logo, &info, pal.status, pal.reset)
 }
 
 fn join_columns(logo: &[&str], info: &[String], logo_color: &str, reset: &str) -> String {
@@ -768,8 +901,10 @@ pub fn render_json(
   "platform_age_months": {},
   "system_eol": "{}",
   "remaining_months": {},
+  "overtime_months": {},
   "remaining_pct": {:.1},
   "status": "{}",
+  "status_label": "{}",
   "bottleneck": "{}",
   "components": [
 {}
@@ -791,7 +926,9 @@ pub fn render_json(
         report.platform_age_months,
         report.system_eol.format_iso(),
         report.remaining_months,
+        report.overtime_months,
         report.remaining_pct,
+        report.status.as_str(),
         report.status.as_str(),
         esc(&report.bottleneck),
         comps.join(",\n"),
@@ -809,7 +946,7 @@ mod tests {
 
     #[test]
     fn single_gpu_model_fit_line_unchanged() {
-        let pal = Palette::new(true, LifeStatus::Healthy);
+        let pal = Palette::new(true, LifeStatus::Healthy, false);
         let fits = vec![
             ModelFit {
                 model: "Qwen 2.5 32B".to_string(),
@@ -838,10 +975,85 @@ mod tests {
             vec!["Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [GPU (Tight)]  |  Q8: 34.8+2.0KV=37.6G [Hybrid]"]
         );
 
-        let pal_color = Palette::new(false, LifeStatus::Healthy);
+        let pal_color = Palette::new(false, LifeStatus::Healthy, false);
         assert_eq!(verdict_color("GPU", &pal_color), pal_color.green);
         assert_eq!(verdict_color("GPU (Tight)", &pal_color), pal_color.yellow);
         assert_eq!(verdict_color("Hybrid", &pal_color), pal_color.accent);
         assert_eq!(verdict_color("No Fit", &pal_color), pal_color.red);
+    }
+
+    #[test]
+    fn default_respects_veteran_hardware_and_roast_restores_eol() {
+        use crate::date::SimpleDate;
+        use crate::lifecycle::evaluate_lifecycle;
+        use crate::probe::{BatteryInfo, ChassisKind};
+
+        let hw = SystemHardware {
+            username: "bhanu".to_string(),
+            hostname: "yash".to_string(),
+            os_name: "Omarchy".to_string(),
+            kernel: "6.12".to_string(),
+            arch: "x86_64".to_string(),
+            uptime_secs: 7200,
+            vendor: "Dell".to_string(),
+            product_name: "XPS 13 9380".to_string(),
+            bios_version: "1.0".to_string(),
+            bios_date: None,
+            chassis: ChassisKind::Laptop,
+            cpu_model: "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz".to_string(),
+            cpu_cores: 4,
+            cpu_threads: 8,
+            mem_total_mb: 16000,
+            mem_available_mb: 10000,
+            gpus: vec![],
+            storage: vec![],
+            batteries: vec![BatteryInfo {
+                name: "BAT0".to_string(),
+                health_pct: 44.0,
+                cycle_count: None,
+                status: "Full".to_string(),
+                capacity_pct: Some(100),
+                power_watts: None,
+                charge_limit_pct: Some(90),
+                time_remaining_mins: None,
+            }],
+            power_profile: None,
+        };
+        let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 11));
+
+        // Default mode: celebratory Veteran framing + distinct Physical Wear
+        let hud = render_gaming(&hw, &report, None, true, false, false);
+        assert!(hud.contains("HARDWARE ERA & LIFECYCLE"));
+        assert!(hud.contains("[VETERAN]"));
+        assert!(hud.contains("overtime"));
+        assert!(hud.contains("CPU Launched Aug 2018"));
+        assert!(hud.contains("Physical Wear: Battery BAT0 (44% design capacity"));
+        assert!(hud.contains("Silicon Veteran"));
+        assert!(!hud.contains("EXPIRED"));
+        assert!(!hud.contains("Past Rated EOL"));
+
+        // Roast mode: cheeky EOL/EXPIRED framing
+        let hud_roast = render_gaming(&hw, &report, None, true, false, true);
+        assert!(hud_roast.contains("HARDWARE HP & EOL"));
+        assert!(hud_roast.contains("[EXPIRED]"));
+        assert!(hud_roast.contains("Past Rated EOL"));
+
+        // Classic default vs roast
+        let classic = render_classic(&hw, &report, None, true, false, false);
+        assert!(classic.contains("Typical Lifecycle:"));
+        assert!(classic.contains("Era Progress:"));
+        assert!(classic.contains("HARDWARE LIFECYCLE"));
+        let classic_roast = render_classic(&hw, &report, None, true, false, true);
+        assert!(classic_roast.contains("System EOL:"));
+        assert!(classic_roast.contains("HARDWARE EOL"));
+
+        // JSON preserves backward-compatible keys and adds overtime_months / status_label
+        let json = render_json(&hw, &report, None);
+        assert!(json.contains("\"system_eol\":"));
+        assert!(json.contains("\"remaining_months\":"));
+        assert!(json.contains("\"overtime_months\":"));
+        assert!(json.contains("\"remaining_pct\":"));
+        assert!(json.contains("\"status\": \"Veteran\""));
+        assert!(json.contains("\"status_label\": \"Veteran\""));
     }
 }

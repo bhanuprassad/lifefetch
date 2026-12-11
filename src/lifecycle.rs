@@ -12,6 +12,15 @@ pub enum LifeStatus {
 impl LifeStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
+            LifeStatus::Healthy => "Prime",
+            LifeStatus::Aging => "Mature",
+            LifeStatus::NearEol => "Late Cycle",
+            LifeStatus::PastEol => "Veteran",
+        }
+    }
+
+    pub fn roast_str(&self) -> &'static str {
+        match self {
             LifeStatus::Healthy => "Healthy",
             LifeStatus::Aging => "Aging",
             LifeStatus::NearEol => "Near EOL",
@@ -36,15 +45,19 @@ pub struct LifecycleReport {
     pub platform_age_months: i32,
     pub system_eol: SimpleDate,
     pub remaining_months: i32,
+    pub overtime_months: i32,
     pub total_months: i32,
     pub remaining_pct: f64,
     pub status: LifeStatus,
     pub bottleneck: String,
+    pub roast_bottleneck: String,
+    pub physical_wear: Option<String>,
     pub rpg_class: String,
     pub level: i32,
     pub cpu_estimated: bool,
     pub buffs: Vec<String>,
     pub debuffs: Vec<String>,
+    pub roast_debuffs: Vec<String>,
     pub components: Vec<ComponentLife>,
 }
 
@@ -119,16 +132,50 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
         });
     }
 
-    // Overall system EOL uses CPU/Platform as primary hardware EOL,
-    // while identifying the earliest-expiring component as the bottleneck.
+    // Overall system lifecycle uses CPU/Platform launch date as the typical lifecycle window,
+    // while keeping measurable physical wear (battery health) separate.
     let system_eol = cpu_eol;
     let remaining_months = cpu_rem_m;
+    let overtime_months = (-remaining_months).max(0);
     let remaining_pct = cpu_rem_pct;
     let platform_age_months = platform_birth.months_until(today).max(0);
 
-    let bottleneck = components
-        .iter()
-        .min_by_key(|c| c.remaining_months)
+    let physical_wear = hw.batteries.first().map(|bat| {
+        let cycles = bat
+            .cycle_count
+            .map(|c| format!(", {} cycles", c))
+            .unwrap_or_default();
+        let state = if bat.health_pct >= 80.0 {
+            "Healthy"
+        } else if bat.health_pct >= 60.0 {
+            "Moderate wear"
+        } else {
+            "Heavy wear"
+        };
+        format!(
+            "Battery {} ({:.0}% design capacity{}, {})",
+            bat.name, bat.health_pct, cycles, state
+        )
+    });
+
+    let min_comp = components.iter().min_by_key(|c| c.remaining_months);
+    let bottleneck = min_comp
+        .map(|c| {
+            if c.remaining_months <= 0 {
+                format!(
+                    "{} (+{} overtime)",
+                    c.name,
+                    format_months_duration(c.remaining_months)
+                )
+            } else if c.remaining_months < cpu_rem_m {
+                format!("{} ({} left)", c.name, format_months_duration(c.remaining_months))
+            } else {
+                format!("{} ({})", c.name, c.note)
+            }
+        })
+        .unwrap_or_else(|| "CPU / Platform".to_string());
+
+    let roast_bottleneck = min_comp
         .map(|c| {
             if c.remaining_months <= 0 {
                 format!(
@@ -157,22 +204,27 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
     let rpg_class = classify_rpg_rig(hw);
     let level = (platform_age_months / 12).max(1);
     let cpu_estimated = cpu_source == "BIOS date estimate" || cpu_source == "Heuristic estimate";
-    let (buffs, debuffs) = evaluate_buffs_debuffs(hw, &components, bios_is_fresh(hw.bios_date, today), remaining_months);
+    let (buffs, debuffs, roast_debuffs) =
+        evaluate_buffs_debuffs(hw, &components, bios_is_fresh(hw.bios_date, today), remaining_months);
 
     LifecycleReport {
         platform_birth,
         platform_age_months,
         system_eol,
         remaining_months,
+        overtime_months,
         total_months: cpu_total_m,
         remaining_pct,
         status,
         bottleneck,
+        roast_bottleneck,
+        physical_wear,
         rpg_class,
         level,
         cpu_estimated,
         buffs,
         debuffs,
+        roast_debuffs,
         components,
     }
 }
@@ -202,9 +254,17 @@ fn evaluate_buffs_debuffs(
     components: &[ComponentLife],
     fresh_bios: bool,
     remaining_months: i32,
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut buffs = Vec::new();
     let mut debuffs = Vec::new();
+    let mut roast_debuffs = Vec::new();
+
+    if remaining_months <= 0 {
+        buffs.push(format!(
+            "Silicon Veteran (+{} overtime)",
+            format_months_duration(remaining_months)
+        ));
+    }
 
     if hw.cpu_cores >= 12 {
         buffs.push(format!("Multi-Core Titan ({}C/{}T)", hw.cpu_cores, hw.cpu_threads));
@@ -231,11 +291,15 @@ fn evaluate_buffs_debuffs(
             }
         }
         if bat.health_pct < 80.0 {
-            debuffs.push(format!("Battery Wear ({:.0}% Max HP)", bat.health_pct));
+            let msg = format!("Battery Wear ({:.0}% Max HP)", bat.health_pct);
+            debuffs.push(msg.clone());
+            roast_debuffs.push(msg);
         }
         if let Some(cycles) = bat.cycle_count {
             if cycles >= 400 {
-                debuffs.push(format!("High Cycle Count ({})", cycles));
+                let msg = format!("High Cycle Count ({})", cycles);
+                debuffs.push(msg.clone());
+                roast_debuffs.push(msg);
             }
         }
     }
@@ -246,29 +310,31 @@ fn evaluate_buffs_debuffs(
         0.0
     };
     if mem_used_pct >= 85.0 {
-        debuffs.push(format!("Memory Pressure ({:.0}% used)", mem_used_pct));
+        let msg = format!("Memory Pressure ({:.0}% used)", mem_used_pct);
+        debuffs.push(msg.clone());
+        roast_debuffs.push(msg);
     }
 
     for c in components {
         if c.remaining_months <= 0 {
-            debuffs.push(format!("{} Past Rated EOL", c.name));
+            roast_debuffs.push(format!("{} Past Rated EOL", c.name));
         }
     }
 
     if remaining_months <= 12 && remaining_months > 0 {
-        debuffs.push("Low Platform HP (<1y)".to_string());
+        roast_debuffs.push("Low Platform HP (<1y)".to_string());
     }
 
-    (buffs, debuffs)
+    (buffs, debuffs, roast_debuffs)
 }
 
 fn default_lifespan_years(chassis: &ChassisKind) -> i32 {
     match chassis {
         ChassisKind::Server => 9,
-        ChassisKind::Desktop => 7,
+        ChassisKind::Desktop => 9,
         ChassisKind::Laptop => 6,
         ChassisKind::VirtualMachine => 5,
-        ChassisKind::Unknown => 7,
+        ChassisKind::Unknown => 9,
     }
 }
 
@@ -459,7 +525,41 @@ mod tests {
             d,
         );
         assert_eq!(birth, SimpleDate::new(2020, 11, 1));
-        assert_eq!(years, 7);
+        assert_eq!(years, 9);
+    }
+
+    #[test]
+    fn veteran_desktop_gets_buff_and_no_eol_debuff() {
+        let hw = SystemHardware {
+            username: "bhanu".to_string(),
+            hostname: "kratos".to_string(),
+            os_name: "Ubuntu 24.04".to_string(),
+            kernel: "6.8".to_string(),
+            arch: "x86_64".to_string(),
+            uptime_secs: 3600,
+            vendor: "Dell".to_string(),
+            product_name: "XPS 8900".to_string(),
+            bios_version: "2.0".to_string(),
+            bios_date: None,
+            chassis: ChassisKind::Desktop,
+            cpu_model: "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz".to_string(),
+            cpu_cores: 4,
+            cpu_threads: 8,
+            mem_total_mb: 32000,
+            mem_available_mb: 24000,
+            gpus: vec![],
+            storage: vec![],
+            batteries: vec![],
+            power_profile: None,
+        };
+        let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 11));
+        assert_eq!(report.status, LifeStatus::PastEol);
+        assert_eq!(report.status.as_str(), "Veteran");
+        assert_eq!(report.status.roast_str(), "Past EOL");
+        assert!(report.overtime_months > 0);
+        assert!(report.buffs.iter().any(|b| b.starts_with("Silicon Veteran (+")));
+        assert!(report.debuffs.is_empty());
+        assert!(report.roast_debuffs.iter().any(|d| d.contains("Past Rated EOL")));
     }
 
     #[test]

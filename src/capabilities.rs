@@ -747,7 +747,7 @@ mod tests {
         assert_eq!(qwen32.gpus_used, 2);
 
         let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 10));
-        let hud = render_gaming(&hw, &report, Some(&caps), true, false);
+        let hud = render_gaming(&hw, &report, Some(&caps), true, false, false);
         let json = render_json(&hw, &report, Some(&caps));
         assert!(json.contains("\"gpus\": ["));
         assert!(json.contains("\"vram_pooled_gb\": 48.0"));

@@ -23,6 +23,7 @@ fn print_help() {
              -C, --caps                Show gaming & local AI/LLM hardware capabilities\n    \
              -x, --context <TOKENS>    Context length for LLM fit estimates (e.g. 8k, 32k, 16384) [default: 8k]\n    \
              -c, --classic             Use classic neofetch layout instead of gaming HUD\n    \
+             --roast                   Use cheeky EOL/EXPIRED roast wording\n    \
              -j, --json                Output lifecycle report as JSON\n    \
              -n, --no-color            Disable ANSI colors\n    \
              -h, --help                Print help information\n    \
@@ -56,6 +57,7 @@ fn main() {
     let mut no_color = false;
     let mut verbose = false;
     let mut classic = false;
+    let mut roast = false;
     let mut caps_flag = false;
     let mut context_len: u32 = 8192;
 
@@ -66,6 +68,7 @@ fn main() {
             "-n" | "--no-color" => no_color = true,
             "-v" | "--verbose" => verbose = true,
             "-c" | "--classic" => classic = true,
+            "--roast" => roast = true,
             "-C" | "--caps" | "--capabilities" => caps_flag = true,
             "-x" | "--context" => {
                 let Some(val) = args.next() else {
@@ -117,9 +120,9 @@ fn main() {
     if json {
         println!("{}", render_json(&hw, &report, caps.as_ref()));
     } else if classic {
-        print!("{}", render_classic(&hw, &report, caps.as_ref(), no_color, verbose));
+        print!("{}", render_classic(&hw, &report, caps.as_ref(), no_color, verbose, roast));
     } else {
-        print!("{}", render_gaming(&hw, &report, caps.as_ref(), no_color, verbose));
+        print!("{}", render_gaming(&hw, &report, caps.as_ref(), no_color, verbose, roast));
     }
 }
 

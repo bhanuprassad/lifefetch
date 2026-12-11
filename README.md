@@ -1,6 +1,6 @@
 # lifefetch
 
-A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust that inspects your system's hardware (Linux & macOS), estimates its End-of-Life (EOL), calculates remaining hardware lifespan, and evaluates **Gaming** & **Local AI/LLM** capabilities.
+A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust that inspects your system's hardware (Linux & macOS), tracks silicon era & measurable physical wear, celebrates veteran machines, and evaluates **Gaming** & **Local AI/LLM** capabilities.
 
 ![Lifefetch Gaming HUD & Capabilities Demo on Desktop GPU](assets/demo.png)
 
@@ -262,9 +262,10 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 - **Cross-Platform Probing (Linux & macOS)**:
   - **Linux**: Reads DMI/SMBIOS (`sys_vendor`, `product_name`, `bios_date`), CPU (`/proc/cpuinfo`), Memory (`/proc/meminfo`), Storage (`/sys/block`), per-card GPU info (`lspci -D`, `nvidia-smi` per-card query, `/sys/class/drm/card*` sysfs VRAM; Intel Arc VRAM is best-effort), Battery (`/sys/class/power_supply`), and power profile without `sudo`.
   - **macOS**: Reads `sysctl`, `vm_stat`, `system_profiler`, `diskutil`, `pmset`, and `ioreg` (`AppleSmartBattery` health %, cycle count, time remaining).
-- **Hardware Lifecycle & EOL Engine**:
+- **Hardware Era & Physical Wear Engine**:
   - Matches CPU launch dates across AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, and Apple Silicon (`M1`–`M5`) with BIOS-date cross-checking.
-  - Surfaces RPG **HP**, **Class**, **Level**, **Buffs**, **Debuffs**, and earliest **Limiter/Bottleneck**.
+  - Separates **silicon era / typical lifecycle** (`Prime`, `Mature`, `Late Cycle`, `Veteran` with `+overtime`) from **measurable physical wear** (such as laptop battery design capacity).
+  - Surfaces RPG **Era**, **Class**, **Level**, **Buffs** (including `Silicon Veteran`), and real **Debuffs** — or pass `--roast` for the cheeky `HARDWARE EOL / EXPIRED` mode.
 - **Omarchy-Inspired Power & Battery Telemetry**: Live wattage draw, battery health %, cycle count, firmware charge cap, and active power profile.
 - **Gaming & Local AI/LLM Capabilities (`--caps`, `--context`)**: Scores gaming resolution/FPS tier and computes per-model fit verdicts (`GPU`, `GPU (Tight)`, `Hybrid`, `CPU`, `No Fit`) across `Q4_K_M` and `Q8` using model weights + FP16 GQA KV-cache at your chosen `--context` length (`8k`, `32k`, etc.).
   - **Multi-GPU**: Gaming tier uses the best single GPU's VRAM (since games do not pool VRAM across cards). Local AI pools VRAM only across discrete GPUs of the **same vendor** (CUDA across NVIDIA, ROCm/Vulkan across AMD; one llama.cpp/vLLM build typically targets one backend, so mixed-vendor rigs use the largest same-vendor pool and report other discrete cards as not pooled). iGPUs and AMD APU carve-outs are not counted as VRAM. Splitting across `k` cards adds `~0.5 GiB` of runtime/compute overhead per extra GPU (`0.8 + 0.5 * (k - 1)` GiB); verdict thresholds remain `GPU` ≤ 90% of pooled VRAM, `GPU (Tight)` ≤ 100%, `Hybrid` ≤ VRAM + 85% RAM. These are fit estimates only—real layer splits are uneven and throughput depends on PCIe/NVLink bandwidth. Intel Arc VRAM detection is best-effort.
@@ -280,6 +281,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 | `-C`, `--caps` | Show Gaming & Local AI/LLM hardware capabilities |
 | `-x`, `--context <TOKENS>` | Context length for per-model LLM fit (`8k`, `32k`, `16384`) [default: `8k`] |
 | `-c`, `--classic` | Use classic neofetch-style layout |
+| `--roast` | Use cheeky `HARDWARE EOL / EXPIRED` roast wording |
 | `-j`, `--json` | Output full report as JSON |
 | `-n`, `--no-color` | Disable ANSI colors |
 | `-h`, `--help` | Print help information |
@@ -292,7 +294,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 `lifefetch` produces a **heuristic estimate** of useful hardware life—not a manufacturer warranty date or a SMART failure prediction.
 
 - **Platform Birth Date**: Matches your CPU model string against a built-in generation launch-date table (AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, Apple M1–M5) and cross-checks it against your SMBIOS/DMI `bios_date` (taking the earlier date so BIOS updates don't make older hardware look brand new).
-- **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **7 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM).
+- **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **9 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM). Machines running past their typical lifecycle window are celebrated as **Veteran** (`+overtime`), not marked broken.
 - **Storage**: Rated at **6 years** (NVMe/SSD) or **5 years** (HDD), anchored to platform birth because rootless probing does not invoke `smartctl` for drive power-on hours.
 - **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
 - **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / ~70% of unified RAM on Apple Silicon). Gaming scores use the single strongest GPU; Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
