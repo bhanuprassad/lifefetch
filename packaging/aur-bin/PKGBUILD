@@ -1,9 +1,9 @@
 # Maintainer: Bhanu Pilleti <bhanuprassad@users.noreply.github.com>
 pkgname=lifefetch-bin
 _pkgname=lifefetch
-pkgver=0.2.4
+pkgver=0.2.5
 pkgrel=1
-pkgdesc="Gaming-HUD & neofetch-style hardware EOL, remaining life, and local AI/gaming capability estimator (prebuilt binary)"
+pkgdesc="Terminal HUD for hardware era, gaming and local LLM fit (prebuilt binary)"
 arch=('x86_64')
 url="https://github.com/bhanuprassad/lifefetch"
 license=('MIT')
@@ -17,7 +17,7 @@ source=(
   "$_pkgname-LICENSE-$pkgver::https://raw.githubusercontent.com/bhanuprassad/$_pkgname/v$pkgver/LICENSE"
 )
 sha256sums=(
-  '1801685d513dfedbbc806c281e724e2c2e8f8734d34911fd071d92bbfa76c2b0'
+  '098e366d024e6024447d44f6f8dcc8a0658894c14fa8baa59a4ca5687f755448'
   'd46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8'
 )
 
