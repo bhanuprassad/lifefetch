@@ -1,8 +1,8 @@
 [package]
 name = "lifefetch"
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
-description = "A neofetch-style CLI tool that inspects system hardware, estimates End-of-Life (EOL), and calculates remaining hardware lifespan."
+description = "A tiny Rust CLI that reveals your hardware's era, gaming potential and which local AI models it can run."
 license = "MIT"
 repository = "https://github.com/bhanuprassad/lifefetch"
 readme = "README.md"
@@ -25,8 +25,8 @@ copyright = "2026, Bhanu Pilleti <bhanuprassad@users.noreply.github.com>"
 license-file = ["LICENSE", "0"]
 extended-description = """\
 lifefetch is a fast, zero-dependency, gaming-HUD and neofetch-style CLI that \
-inspects system hardware (Linux and macOS), estimates its end-of-life, \
-calculates remaining lifespan, and evaluates local LLM and gaming capability."""
+reports hardware era and battery wear on Linux and macOS, \
+and estimates gaming capability and local LLM memory requirements."""
 section = "utils"
 priority = "optional"
 depends = "$auto"
@@ -39,7 +39,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 license = "MIT"
-summary = "Gaming-HUD and neofetch-style CLI that estimates hardware EOL and local LLM fit"
+summary = "Terminal HUD for hardware era, gaming and local LLM fit"
 url = "https://github.com/bhanuprassad/lifefetch"
 assets = [
     { source = "target/release/lifefetch", dest = "/usr/bin/lifefetch", mode = "0755" },

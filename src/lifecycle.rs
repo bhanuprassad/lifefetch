@@ -54,7 +54,8 @@ pub struct LifecycleReport {
     pub physical_wear: Option<String>,
     pub rpg_class: String,
     pub level: i32,
-    pub cpu_estimated: bool,
+    pub platform_date_source: &'static str,
+    pub platform_date_confidence: &'static str,
     pub buffs: Vec<String>,
     pub debuffs: Vec<String>,
     pub roast_debuffs: Vec<String>,
@@ -66,9 +67,9 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
 
     // 1. CPU & Platform baseline
     let (cpu_birth, cpu_years, cpu_source) = infer_cpu_lifecycle(&hw.cpu_model, &hw.chassis, hw.bios_date, today);
-    let platform_birth = match hw.bios_date {
-        Some(bios) if bios < cpu_birth => bios,
-        _ => cpu_birth,
+    let (platform_birth, source) = match hw.bios_date {
+        Some(bios) if bios < cpu_birth => (bios, "BIOS date estimate"),
+        _ => (cpu_birth, cpu_source),
     };
     let cpu_eol = platform_birth.add_years(cpu_years);
     let cpu_total_m = platform_birth.months_until(cpu_eol).max(1);
@@ -81,7 +82,7 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
         eol_date: cpu_eol,
         remaining_months: cpu_rem_m,
         remaining_pct: cpu_rem_pct,
-        note: format!("{} ({}y rated)", cpu_source, cpu_years),
+        note: format!("{} ({}y rated)", source, cpu_years),
     });
 
     // 2. Storage lifecycle
@@ -108,14 +109,13 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
         });
     }
 
-    // 3. Battery lifecycle (if present)
-    if let Some(bat) = hw.batteries.first() {
+    // Charge level and cycle count alone cannot establish remaining life.
+    if let Some((bat, health)) = hw.batteries.first().and_then(|b| b.health_pct.map(|h| (b, h))) {
         // Li-ion batteries are typically considered EOL around 70% design capacity or ~4 years
-        let usable_pct = ((bat.health_pct - 70.0) / 30.0 * 100.0).clamp(0.0, 100.0);
+        let usable_pct = ((health - 70.0) / 30.0 * 100.0).clamp(0.0, 100.0);
         let est_rem_months = ((usable_pct / 100.0) * 48.0).round() as i32;
-        let bat_eol_year = today.year + (est_rem_months / 12);
-        let bat_eol_month = ((today.month as i32 - 1 + (est_rem_months % 12)) % 12 + 1) as u32;
-        let bat_eol = SimpleDate::new(bat_eol_year, bat_eol_month, 1);
+        let end = today.total_months() + est_rem_months;
+        let bat_eol = SimpleDate::new(end / 12, (end % 12 + 1) as u32, 1);
 
         let cycle_note = bat
             .cycle_count
@@ -128,7 +128,7 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
             eol_date: bat_eol,
             remaining_months: est_rem_months,
             remaining_pct: usable_pct,
-            note: format!("{:.0}% health{}", bat.health_pct, cycle_note),
+            note: format!("{:.0}% health{}", health, cycle_note),
         });
     }
 
@@ -140,22 +140,23 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
     let remaining_pct = cpu_rem_pct;
     let platform_age_months = platform_birth.months_until(today).max(0);
 
-    let physical_wear = hw.batteries.first().map(|bat| {
+    let physical_wear = hw.batteries.first().and_then(|bat| {
+        let health = bat.health_pct?;
         let cycles = bat
             .cycle_count
             .map(|c| format!(", {} cycles", c))
             .unwrap_or_default();
-        let state = if bat.health_pct >= 80.0 {
+        let state = if health >= 80.0 {
             "Healthy"
-        } else if bat.health_pct >= 60.0 {
+        } else if health >= 60.0 {
             "Moderate wear"
         } else {
             "Heavy wear"
         };
-        format!(
+        Some(format!(
             "Battery {} ({:.0}% design capacity{}, {})",
-            bat.name, bat.health_pct, cycles, state
-        )
+            bat.name, health, cycles, state
+        ))
     });
 
     let min_comp = components.iter().min_by_key(|c| c.remaining_months);
@@ -203,7 +204,6 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
 
     let rpg_class = classify_rpg_rig(hw);
     let level = (platform_age_months / 12).max(1);
-    let cpu_estimated = cpu_source == "BIOS date estimate" || cpu_source == "Heuristic estimate";
     let (buffs, debuffs, roast_debuffs) =
         evaluate_buffs_debuffs(hw, &components, bios_is_fresh(hw.bios_date, today), remaining_months);
 
@@ -221,7 +221,11 @@ pub fn evaluate_lifecycle(hw: &SystemHardware, today: SimpleDate) -> LifecycleRe
         physical_wear,
         rpg_class,
         level,
-        cpu_estimated,
+        platform_date_source: source,
+        platform_date_confidence: match source {
+            "BIOS date estimate" | "Assumed age of two years" => "low",
+            _ => "medium", // A generation launch date is only a proxy for the machine's age.
+        },
         buffs,
         debuffs,
         roast_debuffs,
@@ -290,8 +294,8 @@ fn evaluate_buffs_debuffs(
                 buffs.push(format!("Battery Guard ({}% Cap)", limit));
             }
         }
-        if bat.health_pct < 80.0 {
-            let msg = format!("Battery Wear ({:.0}% Max HP)", bat.health_pct);
+        if let Some(health) = bat.health_pct.filter(|&pct| pct < 80.0) {
+            let msg = format!("Battery Wear ({:.0}% Max HP)", health);
             debuffs.push(msg.clone());
             roast_debuffs.push(msg);
         }
@@ -432,6 +436,9 @@ fn infer_cpu_lifecycle(
     if m.contains("apple m") {
         let (y, mo) = if m.contains("m5") {
             (2025, 10)
+        } else if m.contains("m4 pro") || m.contains("m4 max") {
+            // First available November 8, after the October 30 announcement.
+            (2024, 11)
         } else if m.contains("m4") {
             (2024, 5)
         } else if m.contains("m3") {
@@ -452,7 +459,7 @@ fn infer_cpu_lifecycle(
     (
         SimpleDate::new(today.year - 2, today.month, 1),
         base_years,
-        "Heuristic estimate",
+        "Assumed age of two years",
     )
 }
 
@@ -502,6 +509,15 @@ fn extract_intel_core_gen(lower_model: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_m4_pro_and_max_from_base_m4() {
+        let today = SimpleDate::new(2026, 12, 12);
+        for (chip, month) in [("Apple M4", 5), ("Apple M4 Pro", 11), ("Apple M4 Max", 11)] {
+            let (birth, _, _) = infer_cpu_lifecycle(chip, &ChassisKind::Laptop, None, today);
+            assert_eq!(birth, SimpleDate::new(2024, month, 1), "{chip}");
+        }
+    }
 
     #[test]
     fn matches_whiskey_lake_8565u_as_2018() {

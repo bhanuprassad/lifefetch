@@ -114,6 +114,20 @@ const CLASSIC_LOGO_ROAST: [&str; 15] = [
     r"         HARDWARE EOL        ",
 ];
 
+fn platform_label(report: &LifecycleReport) -> &'static str {
+    if report.platform_date_confidence == "low" {
+        "Est. platform date"
+    } else {
+        "CPU Launched"
+    }
+}
+
+fn show_date_confidence(info: &mut Vec<String>, pal: &Palette, report: &LifecycleReport) {
+    if report.platform_date_confidence == "low" {
+        info.push(kv(pal, "Date confidence", &format!("Low • {}", report.platform_date_source)));
+    }
+}
+
 pub fn render_gaming(
     hw: &SystemHardware,
     report: &LifecycleReport,
@@ -260,7 +274,8 @@ pub fn render_gaming(
             &pal,
             "Timeline",
             &format!(
-                "CPU Launched {} ({} old) | Typical Lifecycle {} ({})",
+                "{} {} ({} old) | Typical Lifecycle {} ({})",
+                platform_label(report),
                 report.platform_birth.format_ym(),
                 format_months_duration(report.platform_age_months),
                 report.system_eol.format_ym(),
@@ -271,6 +286,8 @@ pub fn render_gaming(
             info.push(kv(&pal, "Physical Wear", wear));
         }
     }
+
+    show_date_confidence(&mut info, &pal, report);
 
     if !report.buffs.is_empty() {
         let joined = report
@@ -357,13 +374,6 @@ pub fn render_gaming(
         for line in format_model_fit_lines(&c.llm_models, &pal) {
             info.push(line);
         }
-    }
-
-    if report.cpu_estimated {
-        info.push(format!(
-            "{}Unrecognized CPU — used fallback estimate. Missing hardware? https://github.com/bhanuprassad/lifefetch/issues{}",
-            pal.dim, pal.reset
-        ));
     }
 
     if !no_color {
@@ -472,7 +482,7 @@ pub fn render_classic(
     } else {
         info.push(kv(
             &pal,
-            "CPU Launched",
+            platform_label(report),
             &format!(
                 "{} ({} old)",
                 report.platform_birth.format_ym(),
@@ -510,6 +520,8 @@ pub fn render_classic(
             info.push(kv(&pal, "Physical Wear", wear));
         }
     }
+
+    show_date_confidence(&mut info, &pal, report);
 
     if verbose {
         info.push(String::new());
@@ -563,13 +575,6 @@ pub fn render_classic(
         }
     }
 
-    if report.cpu_estimated {
-        info.push(format!(
-            "{}Unrecognized CPU — used fallback estimate. Missing hardware? https://github.com/bhanuprassad/lifefetch/issues{}",
-            pal.dim, pal.reset
-        ));
-    }
-
     if !no_color {
         info.push(String::new());
         info.push(color_swatches());
@@ -621,7 +626,10 @@ fn format_power_telemetry(hw: &SystemHardware) -> Option<String> {
         if let Some(mins) = bat.time_remaining_mins {
             parts.push(format!("{}h {}m left", mins / 60, mins % 60));
         }
-        parts.push(format!("{:.0}% health", bat.health_pct));
+        parts.push(match bat.health_pct {
+            Some(health) => format!("{:.0}% health", health),
+            None => "health unknown".to_string(),
+        });
         if let Some(cyc) = bat.cycle_count {
             parts.push(format!("{} cycles", cyc));
         }
@@ -897,7 +905,10 @@ pub fn render_json(
   "cpu": "{}",
   "gpus": {},
   "power_profile": {},
+  "battery_health_pct": {},
   "platform_born": "{}",
+  "platform_date_source": "{}",
+  "platform_date_confidence": "{}",
   "platform_age_months": {},
   "system_eol": "{}",
   "remaining_months": {},
@@ -922,7 +933,13 @@ pub fn render_json(
             .as_ref()
             .map(|p| format!("\"{}\"", esc(p)))
             .unwrap_or_else(|| "null".to_string()),
+        hw.batteries.first()
+            .and_then(|bat| bat.health_pct)
+            .map(|pct| format!("{:.1}", pct))
+            .unwrap_or_else(|| "null".to_string()),
         report.platform_birth.format_iso(),
+        esc(report.platform_date_source),
+        report.platform_date_confidence,
         report.platform_age_months,
         report.system_eol.format_iso(),
         report.remaining_months,
@@ -982,13 +999,12 @@ mod tests {
         assert_eq!(verdict_color("No Fit", &pal_color), pal_color.red);
     }
 
-    #[test]
-    fn default_respects_veteran_hardware_and_roast_restores_eol() {
-        use crate::date::SimpleDate;
-        use crate::lifecycle::evaluate_lifecycle;
-        use crate::probe::{BatteryInfo, ChassisKind};
+    use crate::date::SimpleDate;
+    use crate::lifecycle::evaluate_lifecycle;
+    use crate::probe::{BatteryInfo, ChassisKind};
 
-        let hw = SystemHardware {
+    fn laptop() -> SystemHardware {
+        SystemHardware {
             username: "bhanu".to_string(),
             hostname: "yash".to_string(),
             os_name: "Omarchy".to_string(),
@@ -1009,7 +1025,7 @@ mod tests {
             storage: vec![],
             batteries: vec![BatteryInfo {
                 name: "BAT0".to_string(),
-                health_pct: 44.0,
+                health_pct: Some(44.0),
                 cycle_count: None,
                 status: "Full".to_string(),
                 capacity_pct: Some(100),
@@ -1018,8 +1034,77 @@ mod tests {
                 time_remaining_mins: None,
             }],
             power_profile: None,
-        };
+        }
+    }
+
+    #[test]
+    fn missing_health_preserves_charge_without_inventing_wear_or_lifetime() {
+        let mut hw = laptop();
+        hw.batteries[0].health_pct = None;
+        hw.batteries[0].cycle_count = Some(42);
+        hw.chassis = ChassisKind::Unknown;
         let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 11));
+        assert!(report.physical_wear.is_none());
+        assert!(!report.components.iter().any(|c| c.name.contains("Battery")));
+        for roast in [false, true] {
+            for output in [
+                render_gaming(&hw, &report, None, true, true, roast),
+                render_classic(&hw, &report, None, true, true, roast),
+            ] {
+                assert!(output.contains("100% Full • health unknown • 42 cycles"));
+                assert!(output.contains("(Unknown)"));
+                assert!(!output.contains("100% health"));
+                assert!(!output.contains("Battery Wear"));
+                assert!(!output.contains("Battery (BAT0)"));
+            }
+        }
+        let json = render_json(&hw, &report, None);
+        assert!(json.contains(r#""battery_health_pct": null"#));
+        assert!(json.contains(r#""chassis": "Unknown""#));
+        assert!(!json.contains("Battery (BAT0)"));
+    }
+
+    #[test]
+    fn battery_estimate_carries_into_next_year() {
+        let today = SimpleDate::new(2026, 12, 11);
+        let mut hw = laptop();
+        for (health, months) in [(60.0, 0), (73.0, 5), (80.0, 16), (100.0, 48)] {
+            hw.batteries[0].health_pct = Some(health);
+            let report = evaluate_lifecycle(&hw, today);
+            let battery = report.components.last().unwrap();
+            assert_eq!(battery.remaining_months, months);
+            assert_eq!(today.months_until(battery.eol_date), months);
+        }
+    }
+
+    #[test]
+    fn unknown_cpu_dates_are_labelled_in_every_format() {
+        let mut hw = laptop();
+        hw.cpu_model = "Unknown CPU".into();
+        for bios in [None, Some(SimpleDate::new(2023, 1, 1))] {
+            hw.bios_date = bios;
+            let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 11));
+            let source = if bios.is_some() { "BIOS date estimate" } else { "Assumed age of two years" };
+            for roast in [false, true] {
+                for output in [
+                    render_gaming(&hw, &report, None, true, false, roast),
+                    render_classic(&hw, &report, None, true, false, roast),
+                ] {
+                    assert!(!output.contains("CPU Launched"));
+                    assert!(output.contains(&format!("Date confidence: Low • {}", source)));
+                }
+            }
+            let json = render_json(&hw, &report, None);
+            assert!(json.contains(r#""platform_date_confidence": "low""#));
+            assert!(json.contains(source));
+        }
+    }
+
+    #[test]
+    fn default_respects_veteran_hardware_and_roast_restores_eol() {
+        let hw = laptop();
+        let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 11));
+        assert_eq!(report.platform_date_confidence, "medium");
 
         // Default mode: celebratory Veteran framing + distinct Physical Wear
         let hud = render_gaming(&hw, &report, None, true, false, false);

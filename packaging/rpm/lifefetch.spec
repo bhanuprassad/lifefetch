@@ -5,9 +5,9 @@
 %global debug_package %{nil}
 
 Name:           lifefetch
-Version:        0.2.4
+Version:        0.2.5
 Release:        1%{?dist}
-Summary:        Gaming-HUD and neofetch-style CLI that estimates hardware EOL and local LLM fit
+Summary:        Terminal HUD for hardware era, gaming and local LLM fit
 
 License:        MIT
 URL:            https://github.com/bhanuprassad/lifefetch
@@ -19,8 +19,8 @@ Recommends:     pciutils
 
 %description
 lifefetch is a fast, zero-dependency, gaming-HUD and neofetch-style CLI that
-inspects system hardware, estimates its end-of-life, calculates remaining
-hardware lifespan, and evaluates local LLM and gaming capability. It reads
+reports hardware era and battery wear and estimates gaming capability
+and local LLM memory requirements. It reads
 hardware details directly from the kernel and DMI and needs no root access.
 
 %prep
@@ -41,6 +41,10 @@ install -Dpm 0755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 %{_bindir}/%{name}
 
 %changelog
+* Sat Dec 12 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.5-1
+- Fix unified memory, gaming scores, battery estimates and chassis detection
+- Show platform date confidence and allow a custom Apple Silicon memory budget
+
 * Fri Dec 11 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.4-1
 - Reframe hardware era & lifecycle (Prime/Mature/Late Cycle/Veteran), 9y desktop window, separate physical wear, and add --roast flag
 

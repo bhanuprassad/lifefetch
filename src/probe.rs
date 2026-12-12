@@ -39,7 +39,7 @@ pub struct StorageDevice {
 #[derive(Debug, Clone)]
 pub struct BatteryInfo {
     pub name: String,
-    pub health_pct: f64,
+    pub health_pct: Option<f64>,
     pub cycle_count: Option<u32>,
     pub status: String,
     pub capacity_pct: Option<u32>,
@@ -70,6 +70,22 @@ pub struct SystemHardware {
     pub storage: Vec<StorageDevice>,
     pub batteries: Vec<BatteryInfo>,
     pub power_profile: Option<String>,
+}
+
+impl SystemHardware {
+    pub fn set_unified_memory_pct(&mut self, pct: u8) -> bool {
+        if self.mem_total_mb == 0 || !(1..=100).contains(&pct) {
+            return false;
+        }
+        let mut applied = false;
+        for gpu in &mut self.gpus {
+            if gpu.vendor == GpuVendor::Apple && gpu.unified_memory {
+                gpu.vram_mb = Some(self.mem_total_mb * u64::from(pct) / 100);
+                applied = true;
+            }
+        }
+        applied
+    }
 }
 
 fn read_trimmed(path: &str) -> Option<String> {
@@ -109,7 +125,9 @@ pub fn probe_system() -> SystemHardware {
         let (cpu_model, cpu_cores, cpu_threads) = probe_cpu();
         let (mem_total_mb, mem_available_mb) = probe_memory();
         let batteries = probe_batteries();
-        let chassis = detect_chassis(&vendor, &product_name, !batteries.is_empty());
+        let chassis_type = read_trimmed("/sys/class/dmi/id/chassis_type")
+            .and_then(|s| s.parse().ok());
+        let chassis = detect_chassis(&vendor, &product_name, chassis_type, !batteries.is_empty());
         let gpus = probe_gpus();
         let storage = probe_storage();
         let power_profile = probe_power_profile();
@@ -222,7 +240,12 @@ fn probe_memory() -> (u64, u64) {
     (total_kb / 1024, avail_kb / 1024)
 }
 
-fn detect_chassis(vendor: &str, product: &str, has_battery: bool) -> ChassisKind {
+fn detect_chassis(
+    vendor: &str,
+    product: &str,
+    chassis_type: Option<u32>,
+    has_battery: bool,
+) -> ChassisKind {
     let combined = format!("{} {}", vendor, product).to_lowercase();
     if combined.contains("qemu")
         || combined.contains("kvm")
@@ -235,27 +258,14 @@ fn detect_chassis(vendor: &str, product: &str, has_battery: bool) -> ChassisKind
         return ChassisKind::VirtualMachine;
     }
 
-    if let Some(ct) = read_trimmed("/sys/class/dmi/id/chassis_type")
-        .and_then(|s| s.parse::<u32>().ok())
-    {
-        // SMBIOS chassis types: 8,9,10,11,14,30,31,32 = portable/laptop/notebook/tablet
-        // 3,4,5,6,7,13,15,16 = desktop/tower/all-in-one
-        // 17,23,25,28,29 = server/rack/blade
-        return match ct {
-            8 | 9 | 10 | 11 | 14 | 30 | 31 | 32 => ChassisKind::Laptop,
-            3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 => ChassisKind::Desktop,
-            17 | 23 | 25 | 28 | 29 => ChassisKind::Server,
-            _ if has_battery => ChassisKind::Laptop,
-            _ => ChassisKind::Desktop,
-        };
-    }
-
-    if has_battery {
-        ChassisKind::Laptop
-    } else if !combined.trim().is_empty() {
-        ChassisKind::Desktop
-    } else {
-        ChassisKind::Unknown
+    // Use explicit SMBIOS types first. Vendor and product names alone
+    // do not establish whether the machine is portable.
+    match chassis_type {
+        Some(8 | 9 | 10 | 11 | 14 | 30 | 31 | 32) => ChassisKind::Laptop,
+        Some(3 | 4 | 5 | 6 | 7 | 13 | 15 | 16 | 35 | 36) => ChassisKind::Desktop,
+        Some(17 | 23 | 25 | 28 | 29) => ChassisKind::Server,
+        _ if has_battery => ChassisKind::Laptop,
+        _ => ChassisKind::Unknown,
     }
 }
 
@@ -375,6 +385,18 @@ fn probe_storage() -> Vec<StorageDevice> {
     devices
 }
 
+fn battery_health(full: Option<u64>, design: Option<u64>) -> Option<f64> {
+    let full = full.filter(|&v| v > 0)?;
+    let design = design.filter(|&v| v > 0)?;
+    Some((100.0 * full as f64 / design as f64).min(100.0))
+}
+
+fn linux_battery_health(read: impl Fn(&str) -> Option<u64>) -> Option<f64> {
+    // Compare like units only. Energy (µWh) and charge (µAh) are not interchangeable.
+    battery_health(read("energy_full"), read("energy_full_design"))
+        .or_else(|| battery_health(read("charge_full"), read("charge_full_design")))
+}
+
 fn probe_batteries() -> Vec<BatteryInfo> {
     let mut list = Vec::new();
     let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
@@ -387,20 +409,15 @@ fn probe_batteries() -> Vec<BatteryInfo> {
             continue;
         }
         let p = entry.path();
-        let full = read_u64(&p.join("energy_full"))
-            .or_else(|| read_u64(&p.join("charge_full")));
-        let design = read_u64(&p.join("energy_full_design"))
-            .or_else(|| read_u64(&p.join("charge_full_design")));
-
-        let health_pct = match (full, design) {
-            (Some(f), Some(d)) if d > 0 => ((f as f64 / d as f64) * 100.0).min(100.0),
-            _ => 100.0,
-        };
+        if read_u64(&p.join("present")) == Some(0) {
+            continue;
+        }
+        let health_pct = linux_battery_health(|key| read_u64(&p.join(key)));
 
         // Many laptop ECs report 0 when cycle_count is unsupported; hide 0 on worn batteries
         let cycle_count = read_u64(&p.join("cycle_count"))
             .map(|v| v as u32)
-            .filter(|&c| c > 0 || health_pct >= 95.0);
+            .filter(|&c| c > 0 || health_pct.is_some_and(|pct| pct >= 95.0));
         let capacity_pct = read_u64(&p.join("capacity")).map(|v| v as u32);
         let charge_limit_pct = read_u64(&p.join("charge_control_end_threshold")).map(|v| v as u32);
         let status = fs::read_to_string(p.join("status"))
@@ -520,12 +537,22 @@ fn probe_macos(username: String) -> SystemHardware {
         })
         .unwrap_or(0);
 
-    let batteries = run_cmd("ioreg", &["-rn", "AppleSmartBattery"])
-        .and_then(|txt| parse_macos_ioreg_battery(&txt))
+    let battery_data = run_cmd("ioreg", &["-rn", "AppleSmartBattery"]).unwrap_or_default();
+    let batteries = parse_macos_ioreg_battery(&battery_data)
         .into_iter()
         .collect::<Vec<_>>();
 
-    let chassis = classify_macos_chassis(&hw_model, !batteries.is_empty());
+    // A battery can be present even if its health counters are unavailable.
+    let has_battery = battery_data.contains("AppleSmartBattery") || !batteries.is_empty();
+    let mut chassis = classify_macos_chassis(&hw_model, has_battery);
+    if chassis == ChassisKind::Unknown {
+        // Newer models can have opaque identifiers like Mac16,8.
+        if let Some(info) = run_cmd("system_profiler", &["SPHardwareDataType"]) {
+            if let Some(name) = info.lines().find_map(|l| l.trim().strip_prefix("Model Name:")) {
+                chassis = classify_macos_chassis(name, false);
+            }
+        }
+    }
 
     let is_apple_silicon = cpu_model.to_lowercase().contains("apple m");
     let gpus = run_cmd("system_profiler", &["SPDisplaysDataType"])
@@ -576,10 +603,10 @@ fn probe_macos(username: String) -> SystemHardware {
 
 #[allow(dead_code)]
 fn classify_macos_chassis(hw_model: &str, has_battery: bool) -> ChassisKind {
-    let m = hw_model.to_lowercase();
+    let m = hw_model.to_lowercase().replace(' ', "");
     if m.contains("macbook") || has_battery {
         ChassisKind::Laptop
-    } else if m.contains("mac") {
+    } else if ["imac", "macmini", "macpro", "macstudio"].iter().any(|s| m.starts_with(s)) {
         ChassisKind::Desktop
     } else {
         ChassisKind::Unknown
@@ -626,30 +653,44 @@ fn parse_macos_vm_stat_avail_mb(txt: &str) -> Option<u64> {
 #[allow(dead_code)]
 fn parse_macos_ioreg_battery(txt: &str) -> Option<BatteryInfo> {
     let mut max_cap: Option<u64> = None;
+    let mut nominal_cap: Option<u64> = None;
+    let mut raw_cap: Option<u64> = None;
     let mut design_cap: Option<u64> = None;
     let mut cur_cap: Option<u64> = None;
     let mut cycle_count: Option<u32> = None;
-    let mut is_charging = false;
-    let mut ext_connected = false;
+    let mut is_charging = None;
+    let mut ext_connected = None;
     let mut time_rem: Option<u32> = None;
 
     for line in txt.lines() {
-        let l = line.trim();
+        let l = line.trim_start_matches([' ', '\t', '|']);
         if let Some((k, v)) = l.split_once('=') {
             let key = k.trim().trim_matches('"');
             let val = v.trim();
             match key {
-                "AppleRawMaxCapacity" => {
-                    max_cap = val.parse().ok();
+                "BatteryData" => {
+                    // Recent Apple Silicon Macs nest the mAh counters in an inline dictionary.
+                    for field in val.trim_matches(['{', '}']).split(',') {
+                        let Some((name, value)) = field.split_once('=') else {
+                            continue;
+                        };
+                        let value = value.trim().trim_end_matches('}');
+                        match name.trim().trim_matches('"') {
+                            "NominalChargeCapacity" => nominal_cap = value.parse().ok(),
+                            "AppleRawMaxCapacity" => raw_cap = value.parse().ok(),
+                            "DesignCapacity" => design_cap = value.parse().ok(),
+                            _ => {}
+                        }
+                    }
                 }
-                "MaxCapacity" if max_cap.is_none() => {
-                    max_cap = val.parse().ok();
-                }
+                "NominalChargeCapacity" => nominal_cap = val.parse().ok(),
+                "AppleRawMaxCapacity" => raw_cap = val.parse().ok(),
+                "MaxCapacity" => max_cap = val.parse().ok(),
                 "DesignCapacity" => design_cap = val.parse().ok(),
                 "CurrentCapacity" => cur_cap = val.parse().ok(),
                 "CycleCount" => cycle_count = val.parse().ok(),
-                "IsCharging" => is_charging = val == "Yes",
-                "ExternalConnected" => ext_connected = val == "Yes",
+                "IsCharging" => is_charging = Some(val == "Yes"),
+                "ExternalConnected" => ext_connected = Some(val == "Yes"),
                 "TimeRemaining" => {
                     if let Ok(m) = val.parse::<u32>() {
                         if m < 6000 {
@@ -662,17 +703,23 @@ fn parse_macos_ioreg_battery(txt: &str) -> Option<BatteryInfo> {
         }
     }
 
-    let health_pct = match (max_cap, design_cap) {
-        (Some(m), Some(d)) if d > 0 => ((m as f64 / d as f64) * 100.0).min(100.0),
-        _ => return None,
-    };
+    // MaxCapacity can be a percentage. Never divide that by design capacity in mAh.
+    let full_cap = nominal_cap
+        .filter(|&m| m > 0)
+        .or(raw_cap.filter(|&m| m > 0))
+        .or(max_cap.filter(|&m| m > 100));
+    let health_pct = battery_health(full_cap, design_cap);
+    if health_pct.is_none() && cur_cap.is_none() && cycle_count.is_none()
+        && !txt.contains("AppleSmartBattery")
+    {
+        return None;
+    }
 
-    let status = if is_charging {
-        "Charging"
-    } else if ext_connected {
-        "AC"
-    } else {
-        "Discharging"
+    let status = match (is_charging, ext_connected) {
+        (Some(true), _) => "Charging",
+        (_, Some(true)) => "AC",
+        (_, Some(false)) => "Discharging",
+        _ => "Unknown",
     }
     .to_string();
 
@@ -799,6 +846,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chassis_uses_firmware_and_battery_instead_of_brand() {
+        for vendor in [
+            "Dell", "Lenovo", "HP", "ASUS", "Acer", "MSI", "Framework",
+            "System76", "Samsung", "LG", "Gigabyte", "Alienware",
+        ] {
+            for (code, battery, expected) in [
+                (Some(10), false, ChassisKind::Laptop),
+                (Some(31), true, ChassisKind::Laptop),
+                (Some(7), false, ChassisKind::Desktop),
+                (Some(13), false, ChassisKind::Desktop),
+                (None, true, ChassisKind::Laptop),
+                (None, false, ChassisKind::Unknown),
+                (Some(2), false, ChassisKind::Unknown),
+            ] {
+                assert_eq!(detect_chassis(vendor, "PC", code, battery), expected, "{vendor}");
+            }
+        }
+        assert_eq!(detect_chassis("QEMU", "PC", Some(3), false), ChassisKind::VirtualMachine);
+        assert_eq!(detect_chassis("Dell", "Rack", Some(23), false), ChassisKind::Server);
+    }
+
+    #[test]
+    fn mac_chassis_needs_a_battery_or_identifiable_model() {
+        assert_eq!(classify_macos_chassis("Mac16,8", false), ChassisKind::Unknown);
+        assert_eq!(classify_macos_chassis("Mac16,8", true), ChassisKind::Laptop);
+        assert_eq!(classify_macos_chassis("MacBook Pro", false), ChassisKind::Laptop);
+        for name in ["Mac mini", "MacPro7,1", "iMac", "Mac Studio"] {
+            assert_eq!(classify_macos_chassis(name, false), ChassisKind::Desktop);
+        }
+    }
+
+    #[test]
+    fn linux_health_requires_a_valid_pair_in_the_same_units() {
+        assert_eq!(linux_battery_health(|_| None), None);
+        assert_eq!(linux_battery_health(|_| Some(0)), None);
+        assert_eq!(linux_battery_health(|key| match key {
+            "energy_full" => Some(45_000),
+            "charge_full_design" => Some(5_000),
+            _ => None,
+        }), None);
+        assert_eq!(linux_battery_health(|key| match key {
+            "energy_full" => Some(45_000),
+            "energy_full_design" => Some(0),
+            "charge_full" => Some(4_000),
+            "charge_full_design" => Some(5_000),
+            _ => None,
+        }), Some(80.0));
+        assert_eq!(battery_health(Some(50_000), Some(49_000)), Some(100.0));
+    }
+
+    #[test]
+    fn mac_charge_and_cycles_survive_missing_health_counters() {
+        let sample = r#"
+          |   "CurrentCapacity" = 82
+          |   "CycleCount" = 40
+          |   "MaxCapacity" = 100
+        "#;
+        let bat = parse_macos_ioreg_battery(sample).unwrap();
+        assert_eq!(bat.health_pct, None);
+        assert_eq!(bat.capacity_pct, Some(82));
+        assert_eq!(bat.cycle_count, Some(40));
+        assert!(parse_macos_ioreg_battery("").is_none());
+    }
+
+    #[test]
     fn parses_macos_vm_stat_and_boottime() {
         let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 12000.\nPages inactive: 20000.\n";
         assert_eq!(parse_macos_vm_stat_avail_mb(vm), Some(500));
@@ -817,10 +929,36 @@ mod tests {
         "TimeRemaining" = 245
         "#;
         let bat = parse_macos_ioreg_battery(sample).expect("battery parsed");
-        assert!((bat.health_pct - 90.0).abs() < 0.1);
+        assert_eq!(bat.health_pct, Some(90.0));
         assert_eq!(bat.cycle_count, Some(142));
         assert_eq!(bat.status, "Discharging");
         assert_eq!(bat.time_remaining_mins, Some(245));
+    }
+
+    #[test]
+    fn apple_silicon_reads_nested_capacity_and_tree_prefixes() {
+        let txt = r#"
+        +-o AppleSmartBattery
+          |   "MaxCapacity" = 100
+          |   "CurrentCapacity" = 83
+          |   "CycleCount" = 40
+          |   "BatteryData" = {"CurrentCapacity"=83,"AppleRawMaxCapacity"=6168,"DesignCapacity"=6249,"NominalChargeCapacity"=6320}
+          |   "TimeRemaining" = 318
+        "#;
+        let bat = parse_macos_ioreg_battery(txt).unwrap();
+        assert_eq!(bat.health_pct, Some(100.0));
+        assert_eq!(bat.capacity_pct, Some(83));
+        assert_eq!(bat.cycle_count, Some(40));
+        assert_eq!(bat.time_remaining_mins, Some(318));
+    }
+
+    #[test]
+    fn apple_silicon_never_divides_a_percentage_by_mah() {
+        let txt = r#""MaxCapacity" = 100
+        "DesignCapacity" = 5000"#;
+        assert!(parse_macos_ioreg_battery(txt).is_none());
+        let raw = format!("{}\n\"BatteryData\" = {{\"AppleRawMaxCapacity\"=4500}}", txt);
+        assert_eq!(parse_macos_ioreg_battery(&raw).unwrap().health_pct, Some(90.0));
     }
 
     #[test]

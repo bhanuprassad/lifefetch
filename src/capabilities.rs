@@ -23,6 +23,7 @@ pub struct GpuPool {
     pub cards_mb: Vec<u64>,
     pub pooled_gb: f64,
     pub best_gb: f64,
+    pub unified_memory: bool,
     #[allow(dead_code)]
     pub names: Vec<String>,
 }
@@ -50,23 +51,20 @@ pub struct CapabilitiesReport {
 pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> CapabilitiesReport {
     let ram_gb = hw.mem_total_mb as f64 / 1024.0;
     let primary = primary_gpu(&hw.gpus);
-    let primary_name_lower = primary.map(|g| g.name.to_lowercase()).unwrap_or_default();
-    let primary_vram_gb = primary.and_then(|g| {
-        if g.discrete || g.unified_memory {
-            g.vram_mb.filter(|&m| m > 0).map(|m| m as f64 / 1024.0)
-        } else {
-            None
-        }
-    });
-
-    let (gaming_tier, gaming_score) =
-        score_gaming(&primary_name_lower, primary_vram_gb, hw.cpu_cores, ram_gb);
+    // Rank cards independently. The largest memory budget need not be the fastest card.
+    let ((gaming_tier, gaming_score), gaming_vram_gb) = hw.gpus.iter()
+        .map(|g| {
+            let vram = g.vram_mb.filter(|&m| g.discrete && m > 0).map(|m| m as f64 / 1024.0);
+            (score_gaming(&g.name.to_lowercase(), vram, hw.cpu_cores, ram_gb), vram)
+        })
+        .max_by_key(|((_, score), vram)| (*score, vram.unwrap_or_default() as u64))
+        .unwrap_or_else(|| (score_gaming("", None, hw.cpu_cores, ram_gb), None));
 
     let (pool, unpooled) = select_ai_pool(&hw.gpus);
     let gpu_count = pool.as_ref().map(|p| p.cards_mb.len()).unwrap_or(0);
 
     let mut g_parts = Vec::new();
-    if let Some(v) = primary_vram_gb {
+    if let Some(v) = gaming_vram_gb {
         if hw.gpus.len() > 1 {
             g_parts.push(format!("{:.0} GiB VRAM (best card)", v));
         } else {
@@ -169,6 +167,11 @@ pub fn select_ai_pool(gpus: &[GpuInfo]) -> (Option<GpuPool>, Vec<GpuInfo>) {
             continue;
         }
         cards.sort_by_key(|b| std::cmp::Reverse(b.vram_mb));
+        let unified_memory = cards[0].unified_memory;
+        if unified_memory {
+            // Multiple display entries still describe one physical RAM pool.
+            cards.truncate(1);
+        }
         let cards_mb: Vec<u64> = cards.iter().filter_map(|g| g.vram_mb).collect();
         let sum_mb: u64 = cards_mb.iter().sum();
         let pooled_gb = sum_mb as f64 / 1024.0;
@@ -177,6 +180,7 @@ pub fn select_ai_pool(gpus: &[GpuInfo]) -> (Option<GpuPool>, Vec<GpuInfo>) {
 
         let candidate = GpuPool {
             vendor,
+            unified_memory,
             backend: backend_for_vendor(vendor).to_string(),
             cards_mb,
             pooled_gb,
@@ -367,7 +371,9 @@ fn evaluate_model_fits(pool: Option<&GpuPool>, ram_gb: f64, context_length: u32)
                     let vram_k = running_mb as f64 / 1024.0;
                     let overhead_k = split_overhead_gb(k);
                     let total_k = weights_gb + kv_gb + overhead_k;
-                    let verdict_k = fit_verdict(total_k, Some(vram_k), ram_gb);
+                    // Only discrete cards can offload to a separate system RAM pool.
+                    let extra_ram = if p.unified_memory { 0.0 } else { ram_gb };
+                    let verdict_k = fit_verdict(total_k, Some(vram_k), extra_ram);
                     let rank_k = verdict_rank(&verdict_k);
                     if rank_k < best_rank {
                         best_rank = rank_k;
@@ -415,6 +421,13 @@ fn score_gaming(
 ) -> (String, u32) {
     let vram = vram_gb.unwrap_or(0.0);
 
+    // The 12 GiB RTX 3060 has more VRAM than the faster 8 GiB 3070.
+    if gpu_lower.contains("rtx 3060") || gpu_lower.contains("rtx 3070") {
+        let base = if gpu_lower.contains("3070") { 78 } else { 70 };
+        let bonus = if gpu_lower.contains("60 ti") || gpu_lower.contains("70 ti") { 4 } else { 0 };
+        return ("1080p-1440p High / 60+ FPS".to_string(), base + bonus);
+    }
+
     // Flagship / High-end GPUs
     if vram >= 20.0
         || gpu_lower.contains("3090")
@@ -434,6 +447,8 @@ fn score_gaming(
         || gpu_lower.contains("4080")
         || gpu_lower.contains("7800")
         || gpu_lower.contains("6800")
+        || gpu_lower.contains("m4 pro")
+        || gpu_lower.contains("m3 pro")
     {
         return ("1440p Ultra / 120+ FPS".to_string(), 85);
     }
@@ -515,6 +530,7 @@ fn summarize_local_ai(
     let vram = pool.map(|p| p.pooled_gb).unwrap_or(0.0);
 
     let ai_tier = match pool {
+        Some(p) if p.unified_memory => format!("Unified memory ({:.1} GiB budget)", vram),
         Some(p) if vram >= 40.0 => {
             if p.cards_mb.len() > 1 {
                 format!("AI Workstation ({})", format_tier_vram_paren(p))
@@ -553,7 +569,7 @@ fn summarize_local_ai(
             (Some(q4), Some(q8)) if q4 != q8 => format!("Up to {} (Q4_K_M) / {} (Q8)", q4, q8),
             (Some(q4), Some(_)) => format!("Up to {} (Q4_K_M / Q8)", q4),
             (Some(q4), None) => format!("Up to {} (Q4_K_M)", q4),
-            (None, _) => "Up to 3B-4B (Q4_K_M)".to_string(),
+            (None, _) => "No listed model fits".to_string(),
         }
     };
 
@@ -563,15 +579,17 @@ fn summarize_local_ai(
         .last()
         .map(|m| size_label_for_model(&m.model));
 
-    let max_hybrid_llm = if pool.is_some() {
+    let max_hybrid_llm = if pool.is_some_and(|p| p.unified_memory) {
+        "N/A (shared memory)".to_string()
+    } else if pool.is_some() {
         match max_any_q4 {
             Some(size) => format!("Up to {} (Q4 w/ CPU offload)", size),
-            None => "Up to 3B-4B (Q4 w/ CPU offload)".to_string(),
+            None => "No listed model fits".to_string(),
         }
     } else {
         match max_any_q4 {
             Some(size) => format!("Up to {} (CPU Q4)", size),
-            None => "Up to 3B (CPU Q4)".to_string(),
+            None => "No listed model fits".to_string(),
         }
     };
 
@@ -581,11 +599,7 @@ fn summarize_local_ai(
         .map(|m| m.model.as_str())
         .collect();
 
-    let recommended_models = if fitting_models.is_empty() {
-        "Llama 3.2 3B • Qwen 2.5 3B • Phi-3 Mini".to_string()
-    } else {
-        fitting_models.join(" • ")
-    };
+    let recommended_models = fitting_models.join(" • ");
 
     (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models)
 }
@@ -805,6 +819,24 @@ mod tests {
     }
 
     #[test]
+    fn gaming_prefers_3070_even_with_less_vram() {
+        let mut hw = base_hw();
+        let a = gpu("NVIDIA GeForce RTX 3060", GpuVendor::Nvidia, true, Some(12288));
+        let b = gpu("NVIDIA GeForce RTX 3070", GpuVendor::Nvidia, true, Some(8192));
+        hw.gpus = vec![a.clone()];
+        let slower = evaluate_capabilities(&hw, 8192);
+        hw.gpus = vec![b.clone()];
+        let faster = evaluate_capabilities(&hw, 8192);
+        assert!(faster.gaming_score > slower.gaming_score);
+        hw.gpus = vec![a, b];
+        let mixed = evaluate_capabilities(&hw, 8192);
+        assert_eq!(mixed.gaming_score, faster.gaming_score);
+        assert!(mixed.gaming_summary.contains("8 GiB VRAM (best card)"));
+        assert_eq!(mixed.vram_pooled_gb, Some(20.0));
+        assert!(!hw.set_unified_memory_pct(85));
+    }
+
+    #[test]
     fn two_rtx_3060_gaming_uses_single_card_not_pool() {
         let mut hw = base_hw();
         hw.gpus = vec![
@@ -814,8 +846,8 @@ mod tests {
         let caps = evaluate_capabilities(&hw, 8192);
         assert_eq!(caps.vram_pooled_gb, Some(24.0));
         assert_eq!(caps.vram_best_gb, Some(12.0));
-        // 12 GiB single card -> 1440p Ultra, NOT 4K Ultra
-        assert_eq!(caps.gaming_tier, "1440p Ultra / 120+ FPS");
+        // The combined memory does not promote two 3060s to a flagship gaming card.
+        assert_eq!(caps.gaming_score, 70);
     }
 
     #[test]
@@ -929,6 +961,37 @@ mod tests {
             format_gpu_lines(&hw.gpus),
             vec!["Apple M4 Pro (unified memory)"]
         );
+    }
+
+    #[test]
+    fn unified_budget_is_counted_once_and_only_changes_ai() {
+        let mut hw = base_hw();
+        hw.mem_total_mb = 16 * 1024;
+        let mut apple = gpu("Apple M4", GpuVendor::Apple, false, Some(hw.mem_total_mb * 70 / 100));
+        apple.unified_memory = true;
+        hw.gpus = vec![apple.clone(), apple];
+        let default = evaluate_capabilities(&hw, 8192);
+        assert_eq!(default.gpu_count, 1);
+        assert_eq!(default.max_gpu_llm, "Up to 8B (Q4_K_M / Q8)");
+        assert!(default.max_hybrid_llm.contains("N/A"));
+        assert!(hw.set_unified_memory_pct(85));
+        let raised = evaluate_capabilities(&hw, 8192);
+        assert_eq!(raised.gaming_score, default.gaming_score);
+        assert_eq!(raised.gaming_summary, default.gaming_summary);
+        assert!(raised.max_gpu_llm.contains("14B"));
+        for caps in [&default, &raised] {
+            assert!(caps.llm_models.iter().all(|m| m.verdict != "Hybrid"));
+            assert!(!caps.recommended_models.contains("32B"));
+            let qwen = caps.llm_models.iter()
+                .find(|m| m.model == "Qwen 2.5 32B" && m.quant == "Q4_K_M").unwrap();
+            assert_eq!(qwen.verdict, "No Fit");
+        }
+        assert!(hw.set_unified_memory_pct(100));
+        assert_eq!(evaluate_capabilities(&hw, 8192).vram_gb, Some(16.0));
+        assert!(hw.set_unified_memory_pct(1));
+        let tiny = evaluate_capabilities(&hw, 8192);
+        assert!(tiny.recommended_models.is_empty());
+        assert_eq!(tiny.max_gpu_llm, "No listed model fits");
     }
 
     #[test]

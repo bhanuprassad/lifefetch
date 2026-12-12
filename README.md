@@ -1,135 +1,154 @@
 # lifefetch
 
-A fast, zero-dependency, gaming-HUD & neofetch-style CLI binary written in Rust that inspects your system's hardware (Linux & macOS), tracks silicon era & measurable physical wear, celebrates veteran machines, and evaluates **Gaming** & **Local AI/LLM** capabilities.
+**How old is your rig? What can it still do?**
 
-![Lifefetch Gaming HUD & Capabilities Demo on Desktop GPU](assets/demo.png)
+A tiny Rust CLI that reveals your hardware's era, gaming potential and which local AI models it can run. Built for Linux and macOS with no external Rust crates.
 
----
+![Pop!_OS desktop showing the Mature era and model fit estimates on an RTX 3090](assets/demo.png)
 
-## One-Line Install
-
-**Cargo (Linux & macOS):**
 ```bash
 cargo install --git https://github.com/bhanuprassad/lifefetch
+lifefetch --caps
 ```
 
-**Homebrew (macOS & Linuxbrew):**
+[Other install options](#installation) · [CLI options](#cli-options) · [How estimates work](#how-estimates-work)
+
+## Try it
+
 ```bash
-brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
+lifefetch --verbose --caps       # Component lifecycle and model fit at 8k
+lifefetch --caps --context 32k   # See what changes with a longer context
+lifefetch --classic              # Classic two-column layout
+lifefetch --roast                # Bring back the EXPIRED treatment
 ```
 
-**Prebuilt Linux `x86_64` Binary (`v0.2.4`):**
-```bash
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.4/lifefetch-v0.2.4-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
-```
-
-**Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
-```bash
-mkdir -p /tmp/lifefetch-bin && cd /tmp/lifefetch-bin && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur-bin/PKGBUILD -o PKGBUILD && makepkg -si
-```
-
-**Arch Linux / Omarchy (`lifefetch` — build from source):**
-```bash
-mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur/PKGBUILD -o PKGBUILD && makepkg -si
-```
-*(If `makepkg -si` hits mirror 404s while fetching `cargo`/`rust`, sync your system packages first with `omarchy update` on Omarchy or `sudo pacman -Syu` on Arch.)*
-
-**Debian / Ubuntu (`.deb`, `x86_64` and `arm64`):**
-```bash
-# Set VER to the latest release that lists .deb/.rpm files under Assets
-VER=0.2.4
-curl -fsSLO https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch_${VER}-1_amd64.deb   # arm64: ..._arm64.deb
-sudo apt install ./lifefetch_${VER}-1_amd64.deb
-```
-
-**Fedora / RHEL / openSUSE (`.rpm`, `x86_64` and `aarch64`):**
-```bash
-VER=0.2.4
-sudo dnf install https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch-${VER}-1.x86_64.rpm   # aarch64: ...-1.aarch64.rpm
-```
-Each release also lists `SHA256SUMS-x86_64.txt` and `SHA256SUMS-aarch64.txt`; verify with `sha256sum -c`.
-
-**Fedora COPR** *(coming soon — available once the COPR project is published; see [packaging/COPR.md](packaging/COPR.md))*:
-```bash
-sudo dnf copr enable bhanuprassad/lifefetch
-sudo dnf install lifefetch
-```
-
----
-
-## Demo
-
-### macOS Gaming HUD + Capabilities (`lifefetch -C`)
-
-Captured on an Apple M4 Pro Mac with the username and hostname redacted.
-
-![Lifefetch on macOS showing the color gaming HUD, hardware lifecycle, and local AI capabilities](docs/macos-demo.png)
+On the 24 GiB RTX 3090 above, Qwen 2.5 32B Q4_K_M needs an estimated **22.7 GiB at 8k** and **28.7 GiB at 32k**. The longer context pushes part of the model into system RAM. These are memory estimates, not measured inference speeds.
 
 <details>
-<summary>Text output</summary>
+<summary>Desktop output in plain text</summary>
 
 ```text
-       ╔═══════════════╗         user@mac  [LVL 2 • Field Runner]
+       ╔═══════════════╗         user@linux  [LVL 6 • Heavy Battlestation]
      ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
-    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: macOS 26.7.3 (aarch64)
-    ║    █  ▀▀   ▀▀  █    ║      Rig: Apple Mac16,8 (Laptop)
-    ║  ╔═╩═══════════╩═╗  ║      CPU: Apple M4 Pro (14C/14T)
-    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Apple M4 Pro
-    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [██████░░░░] 15.4/24.0 GiB
-    ║  ║   ▀   ▀   ▀   ║  ║      Storage: APPLE SSD AP1024Z (1000 GB)
-    ║  ╚═╦═══════════╦═╝  ║      Power: 83% Discharging • 2h 21m left • 2% health • 40 cycles • profile: automatic
-    ║   ╔╩═══════════╩╗   ║      Uptime: 4h 19m
-    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
-     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
-       ╚═══════════════╝         HP: [♥♥♥♥♥♥♡♡♡♡] 41/72 MOS (57%) [HEALTHY]
-        [ HARDWARE HUD ]         Timeline: Born May 2024 (2y 7m old) → EOL May 2030 (3y 5m left)
-                                 Limiter: Battery (BAT0) (expired < 1 month ago)
-                                 Buffs: + Multi-Core Titan (14C/14T)  + All-Flash NVMe/SSD
-                                 Debuffs: ! Battery Wear (2% Max HP)  ! Battery (BAT0) Past Rated EOL
+    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Pop!_OS 24.04 LTS (x86_64)
+    ║    █  ▀▀   ▀▀  █    ║      Rig: Alienware Aurora Ryzen Edition (Desktop)
+    ║  ╔═╩═══════════╩═╗  ║      CPU: AMD Ryzen 9 5950X 16-Core Processor (16C/32T)
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: NVIDIA GeForce RTX 3090 (24 GiB)
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [█████░░░░░] 13.9/30.2 GiB
+    ║  ║   ▀   ▀   ▀   ║  ║      Storage: 2 drives (5024 GB total)
+    ║  ╚═╦═══════════╦═╝  ║      Uptime: 8d 1h 26m
+    ║   ╔╩═══════════╩╗   ║
+    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝      ══[ HARDWARE ERA & LIFECYCLE ]════════════════
+     ╚═╗╚═════════════╝╔═╝       Era: [♥♥♥♡♡♡♡♡♡♡] 35/108 MOS (32%) [MATURE]
+       ╚═══════════════╝         Timeline: CPU Launched Nov 2020 (6y 1m old) | Typical Lifecycle Nov 2029 (2y 11m left)
+        [ HARDWARE HUD ]         Buffs: + Multi-Core Titan (16C/32T)  + High-RAM (30 GiB)  + All-Flash NVMe/SSD  + Fresh Firmware
+
+                                 ══[ COMPONENT LIFECYCLE ]═════════════════════
+                                 CPU / Platform: [███░░░░░░░]  32% | Typical Nov 2029 | 2y 11m left
+                                 Storage: [░░░░░░░░░░]   0% | Typical Nov 2026 | +1m overtime
 
                                  ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
-                                 Gaming: [█████████░] 1440p Ultra / 120+ FPS (85/100)
-                                 Rig Specs: 17 GiB VRAM • 14C/14T • 24 GiB RAM • All-Flash SSD
-                                 AI Tier: Mid-Range AI (17 GiB VRAM) [Metal Unified (Apple Silicon)]
-                                 GPU LLM: Up to 14B (Q4_K_M)
-                                 Hybrid: Up to 32B (Q4 w/ CPU offload)
-                                 Models: Qwen 2.5 14B • Llama 3.1 8B • Gemma 2 9B • SDXL
+                                 Gaming: [██████████] 4K Ultra / Ray Tracing (95/100)
+                                 Rig Specs: 24 GiB VRAM • 16C/32T • 30 GiB RAM • All-Flash SSD
+                                 AI Tier: Enthusiast GPU (24 GiB VRAM) [CUDA (NVIDIA)]
+                                 GPU LLM: Up to 32B (Q4_K_M) / 14B (Q8)
+                                 Hybrid: Up to 70B (Q4 w/ CPU offload)
+                                 LLM Fit @ 8k ctx (weights + FP16 KV + 0.8G overhead)
+                                 Mistral 7B    Q4_K_M: 4.4+1.0KV=6.2G [GPU]  |  Q8: 7.7+1.0KV=9.5G [GPU]
+                                 Llama 3.1 8B  Q4_K_M: 4.9+1.0KV=6.7G [GPU]  |  Q8: 8.5+1.0KV=10.3G [GPU]
+                                 Qwen 2.5 14B  Q4_K_M: 9.0+1.5KV=11.3G [GPU]  |  Q8: 15.7+1.5KV=18.0G [GPU]
+                                 Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [GPU (Tight)]  |  Q8: 34.8+2.0KV=37.6G [Hybrid]
+                                 Llama 3.1 70B Q4_K_M: 42.5+2.5KV=45.8G [Hybrid]  |  Q8: 75.0+2.5KV=78.3G [No Fit]
 ```
 
 </details>
 
-### Omarchy Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
+### Apple Silicon
 
-Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x86_64`) with battery telemetry, firmware charge-cap & power-profile detection, and per-model LLM KV-cache fit verdicts.
+The base M4 dates to May 2024. For M4 Pro and M4 Max, the timeline starts in [November 2024, when the first models shipped](https://www.apple.com/newsroom/2024/10/new-macbook-pro-features-m4-family-of-chips-and-apple-intelligence/).
 
-![Lifefetch running in Alacritty on Omarchy Linux (Hyprland) showing the gaming HUD, battery telemetry, component HP, and per-model LLM fit verdicts](docs/omarchy-demo.png)
+```bash
+lifefetch -C
+lifefetch --unified-memory-pct 85
+```
+
+Apple Silicon shares one memory pool between the CPU and GPU. By default, lifefetch budgets 70% of physical memory for inference. On a 16 GiB Mac, setting the budget to 85% raises it from 11.2 to 13.6 GiB. Qwen 2.5 32B Q4_K_M still shows `No Fit` at 8k. There is no separate RAM pool for hybrid offload.
+
+The override accepts whole percentages from 1 to 100 and enables `--caps`. It changes only the estimate for this run. Leave headroom for macOS and other applications.
+
+![Apple M4 Pro output from macOS with a 16.8 GiB unified memory budget](docs/macos-demo.png)
 
 <details>
-<summary>Text output</summary>
+<summary>Apple Silicon output in plain text</summary>
 
 ```text
-       ╔═══════════════╗         bhanu@yash  [LVL 8 • Field Runner]
+       ╔═══════════════╗         user@mac  [LVL 2 • Field Runner]
+     ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
+    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: macOS 27.2.1 (aarch64)
+    ║    █  ▀▀   ▀▀  █    ║      Rig: Apple Mac16,8 (Laptop)
+    ║  ╔═╩═══════════╩═╗  ║      CPU: Apple M4 Pro (14C/14T)
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Apple M4 Pro (unified memory)
+    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███████░░░] 17.1/24.0 GiB
+    ║  ║   ▀   ▀   ▀   ║  ║      Storage: APPLE SSD AP1024Z (1000 GB)
+    ║  ╚═╦═══════════╦═╝  ║      Power: 100% Discharging • 5h 30m left • 100% health • 40 cycles • profile: automatic
+    ║   ╔╩═══════════╩╗   ║      Uptime: 2d 19h 54m
+    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
+     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE ERA & LIFECYCLE ]════════════════
+       ╚═══════════════╝         Era: [♥♥♥♥♥♥♥♡♡♡] 47/72 MOS (65%) [PRIME]
+        [ HARDWARE HUD ]         Timeline: CPU Launched Nov 2024 (2y 1m old) | Typical Lifecycle Nov 2030 (3y 11m left)
+                                 Physical Wear: Battery BAT0 (100% design capacity, 40 cycles, Healthy)
+                                 Buffs: + Multi-Core Titan (14C/14T)  + All-Flash NVMe/SSD
+
+                                 ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
+                                 Gaming: [█████████░] 1440p Ultra / 120+ FPS (85/100)
+                                 Rig Specs: 14C/14T • 24 GiB RAM • All-Flash SSD
+                                 AI Tier: Unified memory (16.8 GiB budget) [Metal Unified (Apple Silicon)]
+                                 GPU LLM: Up to 14B (Q4_K_M) / 8B (Q8)
+                                 Hybrid: N/A (shared memory)
+                                 LLM Fit @ 8k ctx (weights + FP16 KV + 0.8G overhead)
+                                 Mistral 7B    Q4_K_M: 4.4+1.0KV=6.2G [GPU]  |  Q8: 7.7+1.0KV=9.5G [GPU]
+                                 Llama 3.1 8B  Q4_K_M: 4.9+1.0KV=6.7G [GPU]  |  Q8: 8.5+1.0KV=10.3G [GPU]
+                                 Qwen 2.5 14B  Q4_K_M: 9.0+1.5KV=11.3G [GPU]  |  Q8: 15.7+1.5KV=18.0G [No Fit]
+                                 Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [No Fit]  |  Q8: 34.8+2.0KV=37.6G [No Fit]
+                                 Llama 3.1 70B Q4_K_M: 42.5+2.5KV=45.8G [No Fit]  |  Q8: 75.0+2.5KV=78.3G [No Fit]
+```
+
+</details>
+
+### A veteran laptop
+
+This Dell XPS 13 is past the typical six-year laptop window. Its battery reports 44% design capacity. The age estimate and the wear reading are separate.
+
+![Illustrative Omarchy laptop output with Veteran status and battery wear](docs/omarchy-demo.png)
+
+The Linux desktop and MacBook Pro outputs come from native runs with usernames and hostnames removed. The Omarchy example uses sample hardware data rendered by the same CLI.
+
+<details>
+<summary>Omarchy example in plain text</summary>
+
+```text
+       ╔═══════════════╗         user@xps  [LVL 8 • Field Runner]
      ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
     ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Omarchy (x86_64)
     ║    █  ▀▀   ▀▀  █    ║      Rig: Dell Inc. XPS 13 9380 (Laptop)
     ║  ╔═╩═══════════╩═╗  ║      CPU: Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (4C/8T)
-    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620]
+    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: Intel Corporation WhiskeyLake-U GT2 [UHD Graphics 620] (integrated)
     ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [███░░░░░░░] 5.2/15.3 GiB
     ║  ║   ▀   ▀   ▀   ║  ║      Storage: SSDPEKKF010T8 NVMe INTEL 1024GB (1024 GB)
     ║  ╚═╦═══════════╦═╝  ║      Power: 100% Full • 0.0W • 44% health • 90% cap • profile: quiet
     ║   ╔╩═══════════╩╗   ║      Uptime: 13h 9m
     ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝
-     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE HP & EOL ]═══════════════════════
-       ╚═══════════════╝         HP: [♡♡♡♡♡♡♡♡♡♡] 0/72 MOS (0%) [EXPIRED]
-        [ HARDWARE HUD ]         Timeline: Born Aug 2018 (8y 4m old) → EOL Aug 2024 (expired 2y 4m ago)
-                                 Limiter: CPU / Platform (expired 2y 4m ago)
-                                 Buffs: + All-Flash NVMe/SSD
-                                 Debuffs: ! Battery Wear (44% Max HP)  ! CPU / Platform Past Rated EOL  ! Storage Past Rated EOL  ! Battery (BAT0) Past Rated EOL
+     ╚═╗╚═════════════╝╔═╝       ══[ HARDWARE ERA & LIFECYCLE ]════════════════
+       ╚═══════════════╝         Era: [★★★★★★★★★★] +2y 4m overtime [VETERAN]
+        [ HARDWARE HUD ]         Timeline: CPU Launched Aug 2018 (8y 4m old) | Typical Lifecycle Aug 2024 (+2y 4m overtime)
+                                 Physical Wear: Battery BAT0 (44% design capacity, Heavy wear)
+                                 Buffs: + Silicon Veteran (+2y 4m overtime)  + All-Flash NVMe/SSD
+                                 Debuffs: ! Battery Wear (44% Max HP)
 
-                                 ══[ COMPONENT HP ]════════════════════════════
-                                 CPU / Platform: [░░░░░░░░░░]   0% | EOL Aug 2024 | expired 2y 4m ago
-                                 Storage: [░░░░░░░░░░]   0% | EOL Aug 2024 | expired 2y 4m ago
-                                 Battery (BAT0): [░░░░░░░░░░]   0% | EOL Dec 2026 | expired < 1 month ago
+                                 ══[ COMPONENT LIFECYCLE ]═════════════════════
+                                 CPU / Platform: [░░░░░░░░░░]   0% | Typical Aug 2024 | +2y 4m overtime
+                                 Storage: [░░░░░░░░░░]   0% | Typical Aug 2024 | +2y 4m overtime
+                                 Battery (BAT0): [░░░░░░░░░░]   0% | Typical Dec 2026 | +< 1 month overtime
 
                                  ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
                                  Gaming: [███░░░░░░░] Indie / 2D / Retro (720p-1080p) (28/100)
@@ -147,50 +166,11 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 
 </details>
 
-### Linux Gaming HUD + Component HP + Capabilities (`lifefetch --verbose --caps`)
-
-![Lifefetch on Linux showing the color gaming HUD, component HP, and gaming/AI capabilities](assets/demo.png)
-
 <details>
-<summary>Text output</summary>
+<summary>Classic layout (lifefetch --classic)</summary>
 
 ```text
-       ╔═══════════════╗         bhanu@bheem  [LVL 6 • Heavy Battlestation]
-     ╔═╝  ▄▄▄▄▄▄▄▄▄▄▄  ╚═╗       ══════════════════════════════════════════════
-    ╔╝   █  ▄▄   ▄▄  █   ╚╗      OS: Pop!_OS 24.04 LTS (x86_64)
-    ║    █  ▀▀   ▀▀  █    ║      Rig: Alienware Aurora Ryzen Edition (Desktop)
-    ║  ╔═╩═══════════╩═╗  ║      CPU: AMD Ryzen 9 5950X 16-Core Processor (16C/32T)
-    ║  ║  ♥  LIFE  ♥   ║  ║      GPU: NVIDIA GeForce RTX 3090 (24 GiB)
-    ║  ║  ▄█▄ ▄█▄ ▄█▄  ║  ║      RAM: [████░░░░░░] 13.2/30.2 GiB
-    ║  ║   ▀   ▀   ▀   ║  ║      Storage: 2 drives (5024 GB total)
-    ║  ╚═╦═══════════╦═╝  ║      Uptime: 5d 4h 53m
-    ║   ╔╩═══════════╩╗   ║
-    ╚╗  ║  ◄►  ▲▼  ●  ║  ╔╝      ══[ HARDWARE HP & EOL ]═══════════════════════
-     ╚═╗╚═════════════╝╔═╝       HP: [♥♡♡♡♡♡♡♡♡♡] 11/84 MOS (13%) [CRITICAL]
-       ╚═══════════════╝         Timeline: Born Nov 2020 (6y 1m old) → EOL Nov 2027 (11m left)
-        [ HARDWARE HUD ]         Limiter: Storage (expired 1m ago)
-                                 Buffs: + Multi-Core Titan (16C/32T)  + High-RAM (30 GiB)  + All-Flash NVMe/SSD  + Fresh Firmware
-                                 Debuffs: ! Storage Past Rated EOL  ! Low Platform HP (<1y)
-
-                                 ══[ COMPONENT HP ]════════════════════════════
-                                 CPU / Platform: [█░░░░░░░░░]  13% | EOL Nov 2027 | 11m left
-                                 Storage: [░░░░░░░░░░]   0% | EOL Nov 2026 | expired 1m ago
-
-                                 ══[ CAPABILITIES: GAMING & LOCAL AI ]═════════
-                                 Gaming: [██████████] 4K Ultra / Ray Tracing (95/100)
-                                 Rig Specs: 24 GiB VRAM • 16C/32T • 30 GiB RAM • All-Flash SSD
-                                 AI Tier: Enthusiast GPU (24 GiB VRAM) [CUDA (NVIDIA)]
-                                 GPU LLM: Up to 32B (Q4_K_M) / 14B (Q8)
-                                 Hybrid: Up to 70B (Q4 w/ CPU offload)
-                                 Models: Qwen 2.5 32B • DeepSeek-R1 32B • Llama 3.1 8B • SDXL / Flux
-```
-
-</details>
-
-### Classic Neofetch Mode (`lifefetch --classic`)
-
-```text
-        .-------------.          bhanu@bheem
+        .-------------.          user@linux
        /  .--.   .--.  \         -----------
       |  |    \_/    |  |        OS: Pop!_OS 24.04 LTS (x86_64)
     .-+--+-----------+--+-.      Kernel: 7.2.15-76070215-generic
@@ -198,41 +178,48 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
    |  | | || || || || | |  |     BIOS: 2.8.0 (2024-03-27)
    |  | |_||_||_||_||_| |  |     CPU: AMD Ryzen 9 5950X 16-Core Processor (16C/32T)
    |  |   LIFE  FETCH   |  |     GPU: NVIDIA GeForce RTX 3090 (24 GiB)
-   |  |  /\    /\    /\ |  |     Memory: 13.2 GiB / 30.2 GiB
+   |  |  /\    /\    /\ |  |     Memory: 13.9 GiB / 30.2 GiB
    |  | /  \__/  \__/  \|  |     Storage: 2 drives (5024 GB total)
-    '-+--+-----------+--+-'      Uptime: 5d 5h 5m
+    '-+--+-----------+--+-'      Uptime: 8d 1h 26m
       |  |  o  o  o  |  |
        \  '--'   '--'  /         Hardware Lifecycle
-        '-------------'          Est. Born: Nov 2020 (6y 1m old)
-          HARDWARE EOL           System EOL: Nov 2027
-                                 Remaining: 11m remaining (Near EOL)
-                                 Life Left: [██░░░░░░░░░░░░░░░░] 13%
-                                 Bottleneck: Storage (expired 1m ago)
+        '-------------'          CPU Launched: Nov 2020 (6y 1m old)
+       HARDWARE LIFECYCLE        Typical Lifecycle: Nov 2029
+                                 Status: 2y 11m remaining (Mature)
+                                 Era Progress: [██████░░░░░░░░░░░░] 32%
 ```
 
-### JSON Output (`lifefetch --json --caps`)
+</details>
+
+<details>
+<summary>JSON output (lifefetch --json --caps)</summary>
 
 ```json
 {
-  "host": "bhanu@bheem",
+  "host": "user@linux",
   "os": "Pop!_OS 24.04 LTS",
   "chassis": "Desktop",
   "rpg_class": "Heavy Battlestation",
   "level": 6,
   "cpu": "AMD Ryzen 9 5950X 16-Core Processor",
   "gpus": [
-    { "name": "NVIDIA GeForce RTX 3090", "vendor": "nvidia", "discrete": true, "vram_gb": 24.0, "unified_memory": false, "bus_id": "0000:01:00.0" }
+    { "name": "NVIDIA GeForce RTX 3090", "vendor": "nvidia", "discrete": true, "vram_gb": 24.0, "unified_memory": false, "bus_id": "0000:0b:00.0" }
   ],
   "power_profile": null,
+  "battery_health_pct": null,
   "platform_born": "2020-11-01",
+  "platform_date_source": "AMD Ryzen database",
+  "platform_date_confidence": "medium",
   "platform_age_months": 73,
-  "system_eol": "2027-11-01",
-  "remaining_months": 11,
-  "remaining_pct": 13.1,
-  "status": "Near EOL",
-  "bottleneck": "Storage (expired 1m ago)",
+  "system_eol": "2029-11-01",
+  "remaining_months": 35,
+  "overtime_months": 0,
+  "remaining_pct": 32.4,
+  "status": "Mature",
+  "status_label": "Mature",
+  "bottleneck": "Storage (+1m overtime)",
   "components": [
-    { "name": "CPU / Platform", "born": "2020-11-01", "eol": "2027-11-01", "remaining_months": 11, "remaining_pct": 13.1, "note": "AMD Ryzen database (7y rated)" },
+    { "name": "CPU / Platform", "born": "2020-11-01", "eol": "2029-11-01", "remaining_months": 35, "remaining_pct": 32.4, "note": "AMD Ryzen database (9y rated)" },
     { "name": "Storage", "born": "2020-11-01", "eol": "2026-11-01", "remaining_months": -1, "remaining_pct": 0.0, "note": "NVMe/SSD (6y rated)" }
   ],
   "capabilities": {
@@ -249,12 +236,24 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
     "context_length": 8192,
     "max_gpu_llm": "Up to 32B (Q4_K_M) / 14B (Q8)",
     "max_hybrid_llm": "Up to 70B (Q4 w/ CPU offload)",
-    "recommended_models": "Mistral 7B • Llama 3.1 8B • Qwen 2.5 14B • Qwen 2.5 32B • Llama 3.1 70B"
+    "recommended_models": "Mistral 7B • Llama 3.1 8B • Qwen 2.5 14B • Qwen 2.5 32B • Llama 3.1 70B",
+    "llm_models": [
+      { "model": "Mistral 7B", "quant": "Q4_K_M", "weights_gb": 4.4, "kv_cache_gb": 1.00, "overhead_gb": 0.8, "total_gb": 6.2, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Mistral 7B", "quant": "Q8", "weights_gb": 7.7, "kv_cache_gb": 1.00, "overhead_gb": 0.8, "total_gb": 9.5, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Llama 3.1 8B", "quant": "Q4_K_M", "weights_gb": 4.9, "kv_cache_gb": 1.00, "overhead_gb": 0.8, "total_gb": 6.7, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Llama 3.1 8B", "quant": "Q8", "weights_gb": 8.5, "kv_cache_gb": 1.00, "overhead_gb": 0.8, "total_gb": 10.3, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Qwen 2.5 14B", "quant": "Q4_K_M", "weights_gb": 9.0, "kv_cache_gb": 1.50, "overhead_gb": 0.8, "total_gb": 11.3, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Qwen 2.5 14B", "quant": "Q8", "weights_gb": 15.7, "kv_cache_gb": 1.50, "overhead_gb": 0.8, "total_gb": 18.0, "verdict": "GPU", "gpus_used": 1 },
+      { "model": "Qwen 2.5 32B", "quant": "Q4_K_M", "weights_gb": 19.9, "kv_cache_gb": 2.00, "overhead_gb": 0.8, "total_gb": 22.7, "verdict": "GPU (Tight)", "gpus_used": 1 },
+      { "model": "Qwen 2.5 32B", "quant": "Q8", "weights_gb": 34.8, "kv_cache_gb": 2.00, "overhead_gb": 0.8, "total_gb": 37.6, "verdict": "Hybrid", "gpus_used": 1 },
+      { "model": "Llama 3.1 70B", "quant": "Q4_K_M", "weights_gb": 42.5, "kv_cache_gb": 2.50, "overhead_gb": 0.8, "total_gb": 45.8, "verdict": "Hybrid", "gpus_used": 1 },
+      { "model": "Llama 3.1 70B", "quant": "Q8", "weights_gb": 75.0, "kv_cache_gb": 2.50, "overhead_gb": 0.8, "total_gb": 78.3, "verdict": "No Fit", "gpus_used": 1 }
+    ]
   }
 }
 ```
 
----
+</details>
 
 ## Features
 
@@ -268,7 +267,7 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
   - Surfaces RPG **Era**, **Class**, **Level**, **Buffs** (including `Silicon Veteran`), and real **Debuffs** — or pass `--roast` for the cheeky `HARDWARE EOL / EXPIRED` mode.
 - **Omarchy-Inspired Power & Battery Telemetry**: Live wattage draw, battery health %, cycle count, firmware charge cap, and active power profile.
 - **Gaming & Local AI/LLM Capabilities (`--caps`, `--context`)**: Scores gaming resolution/FPS tier and computes per-model fit verdicts (`GPU`, `GPU (Tight)`, `Hybrid`, `CPU`, `No Fit`) across `Q4_K_M` and `Q8` using model weights + FP16 GQA KV-cache at your chosen `--context` length (`8k`, `32k`, etc.).
-  - **Multi-GPU**: Gaming tier uses the best single GPU's VRAM (since games do not pool VRAM across cards). Local AI pools VRAM only across discrete GPUs of the **same vendor** (CUDA across NVIDIA, ROCm/Vulkan across AMD; one llama.cpp/vLLM build typically targets one backend, so mixed-vendor rigs use the largest same-vendor pool and report other discrete cards as not pooled). iGPUs and AMD APU carve-outs are not counted as VRAM. Splitting across `k` cards adds `~0.5 GiB` of runtime/compute overhead per extra GPU (`0.8 + 0.5 * (k - 1)` GiB); verdict thresholds remain `GPU` ≤ 90% of pooled VRAM, `GPU (Tight)` ≤ 100%, `Hybrid` ≤ VRAM + 85% RAM. These are fit estimates only—real layer splits are uneven and throughput depends on PCIe/NVLink bandwidth. Intel Arc VRAM detection is best-effort.
+  - **Multi-GPU**: Gaming scores each GPU independently and uses the highest score. Model rules take precedence for the RTX 3060 and 3070. Local AI pools VRAM only across discrete GPUs of the **same vendor** (CUDA across NVIDIA, ROCm/Vulkan across AMD; one llama.cpp/vLLM build typically targets one backend, so mixed-vendor rigs use the largest same-vendor pool and report other discrete cards as not pooled). iGPUs and AMD APU carve-outs are not counted as VRAM. Splitting across `k` cards adds `~0.5 GiB` of runtime/compute overhead per extra GPU (`0.8 + 0.5 * (k - 1)` GiB); verdict thresholds remain `GPU` ≤ 90% of pooled VRAM, `GPU (Tight)` ≤ 100%, `Hybrid` ≤ VRAM + 85% RAM on discrete GPUs only. These are fit estimates only—real layer splits are uneven and throughput depends on PCIe/NVLink bandwidth. Intel Arc VRAM detection is best-effort.
 
 ---
 
@@ -276,10 +275,11 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 
 | Flag | Description |
 | :--- | :--- |
-| *(default)* | Gaming HUD with RPG HP, Buffs/Debuffs, and EOL timeline |
-| `-v`, `--verbose` | Show per-component HP & EOL breakdown |
+| *(default)* | Gaming HUD with hardware era, buffs, debuffs and lifecycle timeline |
+| `-v`, `--verbose` | Show per-component lifecycle estimates |
 | `-C`, `--caps` | Show Gaming & Local AI/LLM hardware capabilities |
 | `-x`, `--context <TOKENS>` | Context length for per-model LLM fit (`8k`, `32k`, `16384`) [default: `8k`] |
+| `--unified-memory-pct <N>` | Apple Silicon AI memory budget, 1–100% (default 70%). Enables `--caps`. |
 | `-c`, `--classic` | Use classic neofetch-style layout |
 | `--roast` | Use cheeky `HARDWARE EOL / EXPIRED` roast wording |
 | `-j`, `--json` | Output full report as JSON |
@@ -289,21 +289,65 @@ Captured in Alacritty on a Dell XPS 13 9380 running Omarchy Linux (Hyprland, `x8
 
 ---
 
-## How the EOL Estimate Works
+## How estimates work
 
 `lifefetch` produces a **heuristic estimate** of useful hardware life—not a manufacturer warranty date or a SMART failure prediction.
 
 - **Platform Birth Date**: Matches your CPU model string against a built-in generation launch-date table (AMD Ryzen/EPYC/Threadripper, Intel Core/Ultra, Apple M1–M5) and cross-checks it against your SMBIOS/DMI `bios_date` (taking the earlier date so BIOS updates don't make older hardware look brand new).
+- **Date confidence** — CPU family dates have medium confidence because model launches and purchase dates differ. A BIOS date or an assumed age of two years has low confidence. The HUD flags these fallbacks. JSON includes `platform_date_source` and `platform_date_confidence`.
+- **Chassis detection** — Linux checks the SMBIOS enclosure type and falls back to battery presence. macOS checks the model and battery. Ambiguous machines show `Unknown` and use the generic nine-year baseline.
 - **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **9 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM). Machines running past their typical lifecycle window are celebrated as **Veteran** (`+overtime`), not marked broken.
 - **Storage**: Rated at **6 years** (NVMe/SSD) or **5 years** (HDD), anchored to platform birth because rootless probing does not invoke `smartctl` for drive power-on hours.
-- **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL.
-- **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / ~70% of unified RAM on Apple Silicon). Gaming scores use the single strongest GPU; Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
+- **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL. When capacity counters are missing or invalid, lifefetch shows `health unknown` and skips the battery lifespan estimate. Charge and cycle readings remain visible when available. JSON reports `battery_health_pct` as `null` when health is unavailable.
+- **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / 70% of unified RAM by default on Apple Silicon). Gaming scores are rough tiers, not FPS benchmarks. Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
 
-> **Missing hardware, wrong CPU launch date, or running a multi-GPU rig?** Multi-GPU detection and VRAM pooling (2×/4×/8× NVIDIA, multi-AMD, mixed-vendor, Intel Arc) are new in `v0.2.3` and need real-world feedback—please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --caps --json` output!
+> **Missing hardware, wrong CPU launch date, or running a multi-GPU rig?** Multi-GPU detection and VRAM pooling (2×/4×/8× NVIDIA, multi-AMD, mixed-vendor, Intel Arc) are new in `v0.2.3` and need real-world feedback—please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --caps --json` output after removing the `host` field.
 
 ---
 
 ## Installation
+
+**Homebrew (macOS & Linuxbrew):**
+```bash
+brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
+```
+
+**Prebuilt Linux `x86_64` Binary (`v0.2.5`):**
+```bash
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.5/lifefetch-v0.2.5-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+```
+
+**Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
+```bash
+mkdir -p /tmp/lifefetch-bin && cd /tmp/lifefetch-bin && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur-bin/PKGBUILD -o PKGBUILD && makepkg -si
+```
+
+**Arch Linux / Omarchy (`lifefetch` — build from source):**
+```bash
+mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/packaging/aur/PKGBUILD -o PKGBUILD && makepkg -si
+```
+*(If `makepkg -si` hits mirror 404s while fetching `cargo`/`rust`, sync your system packages first with `omarchy update` on Omarchy or `sudo pacman -Syu` on Arch.)*
+
+**Debian / Ubuntu (`.deb`, `x86_64` and `arm64`):**
+```bash
+# Set VER to the latest release that lists .deb/.rpm files under Assets
+VER=0.2.5
+curl -fsSLO https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch_${VER}-1_amd64.deb   # arm64: ..._arm64.deb
+sudo apt install ./lifefetch_${VER}-1_amd64.deb
+```
+
+**Fedora / RHEL / openSUSE (`.rpm`, `x86_64` and `aarch64`):**
+```bash
+VER=0.2.5
+sudo dnf install https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch-${VER}-1.x86_64.rpm   # aarch64: ...-1.aarch64.rpm
+```
+Each release also lists `SHA256SUMS-x86_64.txt` and `SHA256SUMS-aarch64.txt`; verify with `sha256sum -c`.
+
+**Fedora COPR** *(coming soon — available once the COPR project is published; see [packaging/COPR.md](packaging/COPR.md))*:
+```bash
+sudo dnf copr enable bhanuprassad/lifefetch
+sudo dnf install lifefetch
+```
 
 ### Build from Source (Linux & macOS)
 
