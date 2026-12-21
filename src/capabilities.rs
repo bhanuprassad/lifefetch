@@ -1,8 +1,17 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
 use crate::gpu::{format_vram_gib, group_gpus, primary_gpu, GpuInfo, GpuVendor};
 use crate::probe::SystemHardware;
 
 pub const EXTRA_GPU_OVERHEAD_GB: f64 = 0.5;
 const BASE_OVERHEAD_GB: f64 = 0.8;
+pub const MODELS_URL: &str =
+    "https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/models.json";
+const EMBEDDED_MODELS_JSON: &str = include_str!("../models.json");
 
 #[derive(Debug, Clone)]
 pub struct ModelFit {
@@ -14,6 +23,9 @@ pub struct ModelFit {
     pub total_gb: f64,
     pub verdict: String,
     pub gpus_used: usize,
+    pub tok_s_min: Option<f64>,
+    pub tok_s_max: Option<f64>,
+    pub speed_tier: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -48,7 +60,16 @@ pub struct CapabilitiesReport {
     pub llm_models: Vec<ModelFit>,
 }
 
+#[allow(dead_code)]
 pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> CapabilitiesReport {
+    evaluate_capabilities_with_catalog(hw, context_length, embedded_catalog())
+}
+
+pub fn evaluate_capabilities_with_catalog(
+    hw: &SystemHardware,
+    context_length: u32,
+    catalog: &ModelCatalog,
+) -> CapabilitiesReport {
     let ram_gb = hw.mem_total_mb as f64 / 1024.0;
     let primary = primary_gpu(&hw.gpus);
     // Rank cards independently. The largest memory budget need not be the fastest card.
@@ -79,9 +100,15 @@ pub fn evaluate_capabilities(hw: &SystemHardware, context_length: u32) -> Capabi
     let gaming_summary = g_parts.join(" • ");
 
     let ai_backend = detect_ai_backend(pool.as_ref(), primary, &hw.cpu_model);
-    let llm_models = evaluate_model_fits(pool.as_ref(), ram_gb, context_length);
+    let llm_models = evaluate_model_fits(
+        pool.as_ref(),
+        ram_gb,
+        context_length,
+        &hw.cpu_model,
+        catalog,
+    );
     let (ai_tier, max_gpu_llm, max_hybrid_llm, recommended_models) =
-        summarize_local_ai(pool.as_ref(), &ai_backend, &llm_models);
+        summarize_local_ai(pool.as_ref(), &ai_backend, &llm_models, catalog);
 
     let vram_pooled_gb = pool.as_ref().map(|p| p.pooled_gb);
     let vram_best_gb = pool.as_ref().map(|p| p.best_gb);
@@ -247,63 +274,759 @@ fn format_pool_note(pool: &GpuPool, all_gpus: &[GpuInfo]) -> Option<String> {
     ))
 }
 
-struct ModelSpec {
-    name: &'static str,
-    size_label: &'static str,
-    q4_weights_gb: f64,
-    q8_weights_gb: f64,
-    layers: u32,
-    kv_heads: u32,
-    head_dim: u32,
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelSpec {
+    pub name: String,
+    pub size_label: String,
+    pub q4_weights_gb: f64,
+    pub q8_weights_gb: f64,
+    pub q4_active_weights_gb: f64,
+    pub q8_active_weights_gb: f64,
+    pub layers: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
 }
 
-const POPULAR_MODELS: [ModelSpec; 5] = [
-    ModelSpec {
-        name: "Mistral 7B",
-        size_label: "7B",
-        q4_weights_gb: 4.4,
-        q8_weights_gb: 7.7,
-        layers: 32,
-        kv_heads: 8,
-        head_dim: 128,
-    },
-    ModelSpec {
-        name: "Llama 3.1 8B",
-        size_label: "8B",
-        q4_weights_gb: 4.9,
-        q8_weights_gb: 8.5,
-        layers: 32,
-        kv_heads: 8,
-        head_dim: 128,
-    },
-    ModelSpec {
-        name: "Qwen 2.5 14B",
-        size_label: "14B",
-        q4_weights_gb: 9.0,
-        q8_weights_gb: 15.7,
-        layers: 48,
-        kv_heads: 8,
-        head_dim: 128,
-    },
-    ModelSpec {
-        name: "Qwen 2.5 32B",
-        size_label: "32B",
-        q4_weights_gb: 19.9,
-        q8_weights_gb: 34.8,
-        layers: 64,
-        kv_heads: 8,
-        head_dim: 128,
-    },
-    ModelSpec {
-        name: "Llama 3.1 70B",
-        size_label: "70B",
-        q4_weights_gb: 42.5,
-        q8_weights_gb: 75.0,
-        layers: 80,
-        kv_heads: 8,
-        head_dim: 128,
-    },
+impl ModelSpec {
+    fn active_weights_gb(&self, quant: &str) -> f64 {
+        if quant == "Q8" {
+            self.q8_active_weights_gb
+        } else {
+            self.q4_active_weights_gb
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelCatalog {
+    #[allow(dead_code)]
+    pub schema_version: u32,
+    #[allow(dead_code)]
+    pub updated: String,
+    #[allow(dead_code)]
+    pub note: String,
+    pub models: Vec<ModelSpec>,
+}
+
+#[derive(Debug)]
+pub struct CatalogLoad {
+    pub catalog: ModelCatalog,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<JsonValue>),
+    Object(Vec<(String, JsonValue)>),
+}
+
+struct JsonParser<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(
+            self.bytes.get(self.pos),
+            Some(b' ' | b'\n' | b'\r' | b'\t')
+        ) {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_document(mut self) -> Result<JsonValue, String> {
+        self.skip_ws();
+        let value = self.parse_value()?;
+        self.skip_ws();
+        if self.pos != self.bytes.len() {
+            return Err(format!("unexpected trailing data at byte {}", self.pos));
+        }
+        Ok(value)
+    }
+
+    fn parse_value(&mut self) -> Result<JsonValue, String> {
+        self.skip_ws();
+        match self.peek() {
+            Some(b'{') => self.parse_object(),
+            Some(b'[') => self.parse_array(),
+            Some(b'"') => self.parse_string().map(JsonValue::String),
+            Some(b't') => self.parse_literal("true", JsonValue::Bool(true)),
+            Some(b'f') => self.parse_literal("false", JsonValue::Bool(false)),
+            Some(b'n') => self.parse_literal("null", JsonValue::Null),
+            Some(b'-') | Some(b'0'..=b'9') => self.parse_number().map(JsonValue::Number),
+            Some(c) => Err(format!(
+                "unexpected character '{}' at byte {}",
+                c as char, self.pos
+            )),
+            None => Err("unexpected end of JSON input".to_string()),
+        }
+    }
+
+    fn parse_literal(&mut self, literal: &str, value: JsonValue) -> Result<JsonValue, String> {
+        if self.src[self.pos..].starts_with(literal) {
+            self.pos += literal.len();
+            Ok(value)
+        } else {
+            Err(format!("invalid literal at byte {}", self.pos))
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<JsonValue, String> {
+        self.pos += 1; // '{'
+        self.skip_ws();
+        let mut entries = Vec::new();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Ok(JsonValue::Object(entries));
+        }
+        loop {
+            self.skip_ws();
+            if self.peek() != Some(b'"') {
+                return Err(format!("expected object key string at byte {}", self.pos));
+            }
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.peek() != Some(b':') {
+                return Err(format!("expected ':' after key '{}' at byte {}", key, self.pos));
+            }
+            self.pos += 1;
+            let value = self.parse_value()?;
+            entries.push((key, value));
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                }
+                Some(b'}') => {
+                    self.pos += 1;
+                    return Ok(JsonValue::Object(entries));
+                }
+                other => {
+                    return Err(format!(
+                        "expected ',' or '}}' in object at byte {} (found {})",
+                        self.pos,
+                        other.map(|b| format!("'{}'", b as char)).unwrap_or_else(|| "end of input".to_string())
+                    ));
+                }
+            }
+        }
+    }
+
+    fn parse_array(&mut self) -> Result<JsonValue, String> {
+        self.pos += 1; // '['
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            return Ok(JsonValue::Array(items));
+        }
+        loop {
+            items.push(self.parse_value()?);
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                }
+                Some(b']') => {
+                    self.pos += 1;
+                    return Ok(JsonValue::Array(items));
+                }
+                other => {
+                    return Err(format!(
+                        "expected ',' or ']' in array at byte {} (found {})",
+                        self.pos,
+                        other.map(|b| format!("'{}'", b as char)).unwrap_or_else(|| "end of input".to_string())
+                    ));
+                }
+            }
+        }
+    }
+
+    fn parse_string(&mut self) -> Result<String, String> {
+        self.pos += 1; // opening quote
+        let mut out = String::new();
+        loop {
+            let b = self
+                .peek()
+                .ok_or_else(|| format!("unterminated string at byte {}", self.pos))?;
+            match b {
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    let esc = self
+                        .peek()
+                        .ok_or_else(|| format!("unterminated escape at byte {}", self.pos))?;
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            if self.pos + 4 > self.bytes.len() {
+                                return Err(format!(
+                                    "incomplete unicode escape at byte {}",
+                                    self.pos
+                                ));
+                            }
+                            let hex = &self.src[self.pos..self.pos + 4];
+                            if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+                                return Err(format!(
+                                    "invalid unicode escape '\\u{}' at byte {}",
+                                    hex, self.pos
+                                ));
+                            }
+                            let code = u32::from_str_radix(hex, 16)
+                                .map_err(|_| format!("invalid unicode escape at byte {}", self.pos))?;
+                            let ch = char::from_u32(code).ok_or_else(|| {
+                                format!("unsupported unicode code point at byte {}", self.pos)
+                            })?;
+                            out.push(ch);
+                            self.pos += 4;
+                        }
+                        other => {
+                            return Err(format!(
+                                "invalid escape '\\{}' at byte {}",
+                                other as char, self.pos
+                            ));
+                        }
+                    }
+                }
+                0..=0x1f => {
+                    return Err(format!(
+                        "unescaped control character in string at byte {}",
+                        self.pos
+                    ));
+                }
+                _ => {
+                    let ch = self.src[self.pos..]
+                        .chars()
+                        .next()
+                        .ok_or_else(|| format!("invalid UTF-8 at byte {}", self.pos))?;
+                    out.push(ch);
+                    self.pos += ch.len_utf8();
+                }
+            }
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<f64, String> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        let digits_start = self.pos;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        if self.pos == digits_start {
+            return Err(format!("invalid number at byte {}", start));
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            let frac_start = self.pos;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+            if self.pos == frac_start {
+                return Err(format!("invalid number fraction at byte {}", start));
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            let exp_start = self.pos;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+            if self.pos == exp_start {
+                return Err(format!("invalid number exponent at byte {}", start));
+            }
+        }
+        let raw = &self.src[start..self.pos];
+        let value: f64 = raw
+            .parse()
+            .map_err(|_| format!("invalid number '{}' at byte {}", raw, start))?;
+        if !value.is_finite() {
+            return Err(format!("non-finite number '{}' at byte {}", raw, start));
+        }
+        Ok(value)
+    }
+}
+
+fn object_entries<'a>(
+    value: &'a JsonValue,
+    context: &str,
+) -> Result<&'a [(String, JsonValue)], String> {
+    match value {
+        JsonValue::Object(entries) => Ok(entries),
+        _ => Err(format!("{} must be a JSON object", context)),
+    }
+}
+
+fn field<'a>(obj: &'a [(String, JsonValue)], key: &str) -> Option<&'a JsonValue> {
+    obj.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+fn required_string(
+    obj: &[(String, JsonValue)],
+    key: &str,
+    context: &str,
+) -> Result<String, String> {
+    match field(obj, key) {
+        Some(JsonValue::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
+        Some(JsonValue::String(_)) => Err(format!("{}.{} must not be empty", context, key)),
+        Some(_) => Err(format!("{}.{} must be a string", context, key)),
+        None => Err(format!("{}.{} is required", context, key)),
+    }
+}
+
+fn optional_string(
+    obj: &[(String, JsonValue)],
+    key: &str,
+    context: &str,
+) -> Result<Option<String>, String> {
+    match field(obj, key) {
+        Some(JsonValue::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(format!("{}.{} must be a string", context, key)),
+        None => Ok(None),
+    }
+}
+
+fn required_f64(obj: &[(String, JsonValue)], key: &str, context: &str) -> Result<f64, String> {
+    match field(obj, key) {
+        Some(JsonValue::Number(n)) if *n > 0.0 => Ok(*n),
+        Some(JsonValue::Number(_)) => Err(format!("{}.{} must be greater than 0", context, key)),
+        Some(_) => Err(format!("{}.{} must be a number", context, key)),
+        None => Err(format!("{}.{} is required", context, key)),
+    }
+}
+
+fn optional_f64(
+    obj: &[(String, JsonValue)],
+    key: &str,
+    context: &str,
+) -> Result<Option<f64>, String> {
+    match field(obj, key) {
+        Some(JsonValue::Number(n)) if *n > 0.0 => Ok(Some(*n)),
+        Some(JsonValue::Number(_)) => Err(format!("{}.{} must be greater than 0", context, key)),
+        Some(_) => Err(format!("{}.{} must be a number", context, key)),
+        None => Ok(None),
+    }
+}
+
+fn required_u32(obj: &[(String, JsonValue)], key: &str, context: &str) -> Result<u32, String> {
+    match field(obj, key) {
+        Some(JsonValue::Number(n))
+            if *n > 0.0 && n.fract() == 0.0 && *n <= u32::MAX as f64 =>
+        {
+            Ok(*n as u32)
+        }
+        Some(JsonValue::Number(_)) => Err(format!(
+            "{}.{} must be a positive integer",
+            context, key
+        )),
+        Some(_) => Err(format!("{}.{} must be a number", context, key)),
+        None => Err(format!("{}.{} is required", context, key)),
+    }
+}
+
+pub fn parse_catalog(json: &str) -> Result<ModelCatalog, String> {
+    let root = JsonParser::new(json).parse_document()?;
+    let obj = object_entries(&root, "models.json root")?;
+    let schema_version = required_u32(obj, "schema_version", "root")?;
+    if schema_version != 1 {
+        return Err(format!(
+            "unsupported models.json schema_version {} (expected 1)",
+            schema_version
+        ));
+    }
+    let updated = optional_string(obj, "updated", "root")?.unwrap_or_default();
+    let note = optional_string(obj, "note", "root")?.unwrap_or_default();
+
+    let model_values = match field(obj, "models") {
+        Some(JsonValue::Array(items)) => items,
+        Some(_) => return Err("root.models must be an array".to_string()),
+        None => return Err("root.models is required".to_string()),
+    };
+    if model_values.is_empty() {
+        return Err("root.models must contain at least one model".to_string());
+    }
+
+    let mut models = Vec::with_capacity(model_values.len());
+    for (idx, item) in model_values.iter().enumerate() {
+        let context = format!("models[{}]", idx);
+        let mobj = object_entries(item, &context)?;
+        let name = required_string(mobj, "name", &context)?;
+        let size_label = required_string(mobj, "size_label", &context)?;
+        let q4_weights_gb = required_f64(mobj, "q4_weights_gb", &context)?;
+        let q8_weights_gb = required_f64(mobj, "q8_weights_gb", &context)?;
+        let q4_active_weights_gb =
+            optional_f64(mobj, "q4_active_weights_gb", &context)?.unwrap_or(q4_weights_gb);
+        let q8_active_weights_gb =
+            optional_f64(mobj, "q8_active_weights_gb", &context)?.unwrap_or(q8_weights_gb);
+        if q4_active_weights_gb > q4_weights_gb + 1e-9 {
+            return Err(format!(
+                "{}.q4_active_weights_gb cannot exceed q4_weights_gb",
+                context
+            ));
+        }
+        if q8_active_weights_gb > q8_weights_gb + 1e-9 {
+            return Err(format!(
+                "{}.q8_active_weights_gb cannot exceed q8_weights_gb",
+                context
+            ));
+        }
+        let layers = required_u32(mobj, "layers", &context)?;
+        let kv_heads = required_u32(mobj, "kv_heads", &context)?;
+        let head_dim = required_u32(mobj, "head_dim", &context)?;
+        models.push(ModelSpec {
+            name,
+            size_label,
+            q4_weights_gb,
+            q8_weights_gb,
+            q4_active_weights_gb,
+            q8_active_weights_gb,
+            layers,
+            kv_heads,
+            head_dim,
+        });
+    }
+
+    Ok(ModelCatalog {
+        schema_version,
+        updated,
+        note,
+        models,
+    })
+}
+
+pub fn embedded_catalog() -> &'static ModelCatalog {
+    static EMBEDDED: OnceLock<ModelCatalog> = OnceLock::new();
+    EMBEDDED.get_or_init(|| {
+        parse_catalog(EMBEDDED_MODELS_JSON).expect("embedded models.json must be valid")
+    })
+}
+
+pub fn user_models_path() -> Option<PathBuf> {
+    env::var_os("HOME").map(|home| {
+        PathBuf::from(home)
+            .join(".config")
+            .join("lifefetch")
+            .join("models.json")
+    })
+}
+
+pub fn load_catalog(explicit: Option<&Path>) -> Result<CatalogLoad, String> {
+    let config_path = user_models_path();
+    load_catalog_with_config(explicit, config_path.as_deref())
+}
+
+pub fn load_catalog_with_config(
+    explicit: Option<&Path>,
+    config_path: Option<&Path>,
+) -> Result<CatalogLoad, String> {
+    if let Some(path) = explicit {
+        let text = fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read models catalog '{}': {}", path.display(), e))?;
+        let catalog = parse_catalog(&text)
+            .map_err(|e| format!("Invalid models catalog '{}': {}", path.display(), e))?;
+        return Ok(CatalogLoad {
+            catalog,
+            warning: None,
+        });
+    }
+
+    if let Some(path) = config_path {
+        if path.exists() {
+            match fs::read_to_string(path) {
+                Ok(text) => match parse_catalog(&text) {
+                    Ok(catalog) => {
+                        return Ok(CatalogLoad {
+                            catalog,
+                            warning: None,
+                        });
+                    }
+                    Err(e) => {
+                        return Ok(CatalogLoad {
+                            catalog: embedded_catalog().clone(),
+                            warning: Some(format!(
+                                "ignoring invalid models catalog '{}': {}; using embedded catalog",
+                                path.display(),
+                                e
+                            )),
+                        });
+                    }
+                },
+                Err(e) => {
+                    return Ok(CatalogLoad {
+                        catalog: embedded_catalog().clone(),
+                        warning: Some(format!(
+                            "could not read models catalog '{}': {}; using embedded catalog",
+                            path.display(),
+                            e
+                        )),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(CatalogLoad {
+        catalog: embedded_catalog().clone(),
+        warning: None,
+    })
+}
+
+pub fn update_models_catalog() -> Result<PathBuf, String> {
+    let dest = user_models_path()
+        .ok_or_else(|| "Cannot determine ~/.config path (HOME is not set)".to_string())?;
+    let output = Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", MODELS_URL])
+        .output()
+        .map_err(|e| format!("Failed to run curl: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "curl failed ({}): {}",
+            output.status,
+            stderr.trim()
+        ));
+    }
+    let text = String::from_utf8(output.stdout)
+        .map_err(|_| "Downloaded models.json is not valid UTF-8".to_string())?;
+    parse_catalog(&text)
+        .map_err(|e| format!("Downloaded models.json failed validation: {}", e))?;
+
+    let dir = dest
+        .parent()
+        .ok_or_else(|| format!("Invalid destination path '{}'", dest.display()))?;
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("Failed to create '{}': {}", dir.display(), e))?;
+    let tmp = dir.join(format!(".models.json.tmp.{}", std::process::id()));
+    fs::write(&tmp, text.as_bytes())
+        .map_err(|e| format!("Failed to write '{}': {}", tmp.display(), e))?;
+    if let Ok(file) = fs::File::open(&tmp) {
+        let _ = file.sync_all();
+    }
+    if let Err(e) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "Failed to replace '{}': {}",
+            dest.display(),
+            e
+        ));
+    }
+    Ok(dest)
+}
+
+/// Conservative fallback for CPU inference without access to DDR speed/channel count.
+const SYSTEM_RAM_FALLBACK_BW_GB_S: f64 = 40.0;
+
+struct BandwidthEntry {
+    pattern: &'static str,
+    gb_s: f64,
+}
+
+/// Nominal peak memory bandwidth in GB/s for common GPUs/SoCs.
+/// Values are vendor specs, not measured benchmarks; the token estimator scales
+/// them down by realistic backend efficiency.
+const MEMORY_BANDWIDTH_TABLE: &[BandwidthEntry] = &[
+    // NVIDIA GeForce (specific variants first)
+    BandwidthEntry { pattern: "rtx 5090", gb_s: 1792.0 },
+    BandwidthEntry { pattern: "rtx 5080", gb_s: 960.0 },
+    BandwidthEntry { pattern: "rtx 5070 ti", gb_s: 896.0 },
+    BandwidthEntry { pattern: "rtx 5070", gb_s: 672.0 },
+    BandwidthEntry { pattern: "rtx 5060 ti", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 5060", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 4090", gb_s: 1008.0 },
+    BandwidthEntry { pattern: "rtx 4080 super", gb_s: 736.0 },
+    BandwidthEntry { pattern: "rtx 4080", gb_s: 717.0 },
+    BandwidthEntry { pattern: "rtx 4070 ti super", gb_s: 672.0 },
+    BandwidthEntry { pattern: "rtx 4070 ti", gb_s: 504.0 },
+    BandwidthEntry { pattern: "rtx 4070 super", gb_s: 504.0 },
+    BandwidthEntry { pattern: "rtx 4070", gb_s: 504.0 },
+    BandwidthEntry { pattern: "rtx 4060 ti", gb_s: 288.0 },
+    BandwidthEntry { pattern: "rtx 4060", gb_s: 272.0 },
+    BandwidthEntry { pattern: "rtx 3090 ti", gb_s: 1008.0 },
+    BandwidthEntry { pattern: "rtx 3090", gb_s: 936.0 },
+    BandwidthEntry { pattern: "rtx 3080 ti", gb_s: 912.0 },
+    BandwidthEntry { pattern: "rtx 3080", gb_s: 760.0 },
+    BandwidthEntry { pattern: "rtx 3070 ti", gb_s: 608.0 },
+    BandwidthEntry { pattern: "rtx 3070", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 3060 ti", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 3060", gb_s: 360.0 },
+    BandwidthEntry { pattern: "rtx 3050", gb_s: 224.0 },
+    BandwidthEntry { pattern: "rtx 2080 ti", gb_s: 616.0 },
+    BandwidthEntry { pattern: "rtx 2080 super", gb_s: 496.0 },
+    BandwidthEntry { pattern: "rtx 2080", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 2070", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rtx 2060", gb_s: 336.0 },
+    BandwidthEntry { pattern: "gtx 1080 ti", gb_s: 484.0 },
+    BandwidthEntry { pattern: "gtx 1080", gb_s: 320.0 },
+    BandwidthEntry { pattern: "gtx 1070", gb_s: 256.0 },
+    BandwidthEntry { pattern: "gtx 1060", gb_s: 192.0 },
+    BandwidthEntry { pattern: "gtx 1660 super", gb_s: 336.0 },
+    BandwidthEntry { pattern: "gtx 1660 ti", gb_s: 288.0 },
+    BandwidthEntry { pattern: "gtx 1660", gb_s: 192.0 },
+    BandwidthEntry { pattern: "gtx 1650", gb_s: 128.0 },
+    BandwidthEntry { pattern: "gtx 980 ti", gb_s: 337.0 },
+    BandwidthEntry { pattern: "gtx 980", gb_s: 224.0 },
+    BandwidthEntry { pattern: "gtx 970", gb_s: 224.0 },
+    BandwidthEntry { pattern: "gtx 960", gb_s: 112.0 },
+    BandwidthEntry { pattern: "gtx 750 ti", gb_s: 86.0 },
+    // AMD Radeon
+    BandwidthEntry { pattern: "rx 9070 xt", gb_s: 640.0 },
+    BandwidthEntry { pattern: "rx 7900 xtx", gb_s: 960.0 },
+    BandwidthEntry { pattern: "rx 7900 xt", gb_s: 800.0 },
+    BandwidthEntry { pattern: "rx 7800 xt", gb_s: 624.0 },
+    BandwidthEntry { pattern: "rx 7700 xt", gb_s: 432.0 },
+    BandwidthEntry { pattern: "rx 7600", gb_s: 288.0 },
+    BandwidthEntry { pattern: "rx 6900 xt", gb_s: 512.0 },
+    BandwidthEntry { pattern: "rx 6800 xt", gb_s: 512.0 },
+    BandwidthEntry { pattern: "rx 6800", gb_s: 512.0 },
+    BandwidthEntry { pattern: "rx 6700 xt", gb_s: 432.0 },
+    BandwidthEntry { pattern: "rx 6650 xt", gb_s: 280.0 },
+    BandwidthEntry { pattern: "rx 6600", gb_s: 224.0 },
+    BandwidthEntry { pattern: "rx 5700 xt", gb_s: 448.0 },
+    BandwidthEntry { pattern: "rx 580", gb_s: 256.0 },
+    BandwidthEntry { pattern: "vega 64", gb_s: 484.0 },
+    // Intel Arc
+    BandwidthEntry { pattern: "arc b580", gb_s: 456.0 },
+    BandwidthEntry { pattern: "arc b570", gb_s: 380.0 },
+    BandwidthEntry { pattern: "arc a770", gb_s: 512.0 },
+    BandwidthEntry { pattern: "arc a750", gb_s: 512.0 },
+    BandwidthEntry { pattern: "arc a580", gb_s: 512.0 },
+    BandwidthEntry { pattern: "arc a380", gb_s: 186.0 },
+    // Apple Silicon (most specific first)
+    BandwidthEntry { pattern: "m4 max", gb_s: 546.0 },
+    BandwidthEntry { pattern: "m4 pro", gb_s: 273.0 },
+    BandwidthEntry { pattern: "m4", gb_s: 120.0 },
+    BandwidthEntry { pattern: "m3 ultra", gb_s: 819.0 },
+    BandwidthEntry { pattern: "m3 max", gb_s: 400.0 },
+    BandwidthEntry { pattern: "m3 pro", gb_s: 150.0 },
+    BandwidthEntry { pattern: "m3", gb_s: 100.0 },
+    BandwidthEntry { pattern: "m2 ultra", gb_s: 800.0 },
+    BandwidthEntry { pattern: "m2 max", gb_s: 400.0 },
+    BandwidthEntry { pattern: "m2 pro", gb_s: 200.0 },
+    BandwidthEntry { pattern: "m2", gb_s: 100.0 },
+    BandwidthEntry { pattern: "m1 ultra", gb_s: 800.0 },
+    BandwidthEntry { pattern: "m1 max", gb_s: 400.0 },
+    BandwidthEntry { pattern: "m1 pro", gb_s: 200.0 },
+    BandwidthEntry { pattern: "m1", gb_s: 68.0 },
 ];
+
+fn lookup_bandwidth_gb_s(name: &str) -> Option<f64> {
+    let lower = name.to_lowercase();
+    MEMORY_BANDWIDTH_TABLE
+        .iter()
+        .find(|entry| lower.contains(entry.pattern))
+        .map(|entry| entry.gb_s)
+}
+
+fn gpu_bandwidth_gb_s(pool: &GpuPool) -> f64 {
+    if let Some(name) = pool.names.first() {
+        if let Some(bw) = lookup_bandwidth_gb_s(name) {
+            return bw;
+        }
+    }
+    match pool.vendor {
+        GpuVendor::Nvidia => 300.0,
+        GpuVendor::Amd => 320.0,
+        GpuVendor::Intel => 200.0,
+        GpuVendor::Apple => 120.0,
+        GpuVendor::Other => 288.0,
+    }
+}
+
+fn cpu_bandwidth_gb_s(cpu_model: &str) -> f64 {
+    if cpu_model.to_lowercase().contains("apple m") {
+        lookup_bandwidth_gb_s(cpu_model).unwrap_or(120.0)
+    } else {
+        SYSTEM_RAM_FALLBACK_BW_GB_S
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn estimate_speed(
+    verdict: &str,
+    active_weights_gb: f64,
+    weights_gb: f64,
+    kv_gb: f64,
+    overhead_gb: f64,
+    vram_gb: Option<f64>,
+    pool: Option<&GpuPool>,
+    cpu_model: &str,
+) -> Option<(f64, f64, String)> {
+    if active_weights_gb <= 0.0 || !active_weights_gb.is_finite() {
+        return None;
+    }
+
+    let (effective_bw, eff_min, eff_max) = match verdict {
+        "GPU" | "GPU (Tight)" => {
+            let p = pool?;
+            (gpu_bandwidth_gb_s(p), 0.60, 0.80)
+        }
+        "CPU" => (cpu_bandwidth_gb_s(cpu_model), 0.40, 0.65),
+        "Hybrid" => {
+            let p = pool?;
+            let vram = vram_gb?;
+            let usable_weights = (vram * 0.90 - kv_gb - overhead_gb).max(0.0);
+            let frac_vram = (usable_weights / weights_gb.max(0.001)).clamp(0.0, 1.0);
+            let frac_cpu = 1.0 - frac_vram;
+            let raw_bw = frac_vram * gpu_bandwidth_gb_s(p)
+                + frac_cpu * cpu_bandwidth_gb_s(cpu_model);
+            // Offloaded layers cross PCIe every token; penalize more when more spills to CPU.
+            let pcie_penalty = 0.55 + 0.25 * frac_vram;
+            let eff_min = 0.40 + (0.60 - 0.40) * frac_vram;
+            let eff_max = 0.65 + (0.80 - 0.65) * frac_vram;
+            (raw_bw * pcie_penalty, eff_min, eff_max)
+        }
+        _ => return None,
+    };
+
+    let tok_min = effective_bw * eff_min / active_weights_gb;
+    let tok_max = effective_bw * eff_max / active_weights_gb;
+    if !tok_min.is_finite() || !tok_max.is_finite() || tok_max <= 0.0 {
+        return None;
+    }
+    let midpoint = (tok_min + tok_max) / 2.0;
+    let tier = if midpoint >= 15.0 {
+        "fast"
+    } else if midpoint >= 4.0 {
+        "usable"
+    } else {
+        "crawl"
+    };
+    Some((tok_min, tok_max, tier.to_string()))
+}
 
 /// Estimates FP16 GQA KV-cache size in GiB:
 /// 2 (K+V) * layers * kv_heads * head_dim * 2 bytes (FP16) * context_length / 1024^3
@@ -351,18 +1074,26 @@ fn split_overhead_gb(k: usize) -> f64 {
     BASE_OVERHEAD_GB + EXTRA_GPU_OVERHEAD_GB * (k.saturating_sub(1) as f64)
 }
 
-fn evaluate_model_fits(pool: Option<&GpuPool>, ram_gb: f64, context_length: u32) -> Vec<ModelFit> {
-    let mut fits = Vec::with_capacity(POPULAR_MODELS.len() * 2);
+fn evaluate_model_fits(
+    pool: Option<&GpuPool>,
+    ram_gb: f64,
+    context_length: u32,
+    cpu_model: &str,
+    catalog: &ModelCatalog,
+) -> Vec<ModelFit> {
+    let mut fits = Vec::with_capacity(catalog.models.len() * 2);
 
-    for spec in &POPULAR_MODELS {
+    for spec in &catalog.models {
         let kv_gb = estimate_kv_cache_gb(spec, context_length);
         for (quant, weights_gb) in [("Q4_K_M", spec.q4_weights_gb), ("Q8", spec.q8_weights_gb)] {
+            let active_weights_gb = spec.active_weights_gb(quant);
             if let Some(p) = pool {
                 let mut best_k = 1usize;
                 let mut best_overhead = BASE_OVERHEAD_GB;
                 let mut best_total = weights_gb + kv_gb + BASE_OVERHEAD_GB;
                 let mut best_verdict = String::from("No Fit");
                 let mut best_rank = u8::MAX;
+                let mut best_vram_gb = p.cards_mb.first().copied().unwrap_or(0) as f64 / 1024.0;
 
                 let mut running_mb = 0u64;
                 for (idx, &card_mb) in p.cards_mb.iter().enumerate() {
@@ -381,11 +1112,26 @@ fn evaluate_model_fits(pool: Option<&GpuPool>, ram_gb: f64, context_length: u32)
                         best_overhead = overhead_k;
                         best_total = total_k;
                         best_verdict = verdict_k;
+                        best_vram_gb = vram_k;
                     }
                 }
 
+                let speed = estimate_speed(
+                    &best_verdict,
+                    active_weights_gb,
+                    weights_gb,
+                    kv_gb,
+                    best_overhead,
+                    Some(best_vram_gb),
+                    Some(p),
+                    cpu_model,
+                );
+                let (tok_s_min, tok_s_max, speed_tier) = match speed {
+                    Some((lo, hi, tier)) => (Some(lo), Some(hi), Some(tier)),
+                    None => (None, None, None),
+                };
                 fits.push(ModelFit {
-                    model: spec.name.to_string(),
+                    model: spec.name.clone(),
                     quant: quant.to_string(),
                     weights_gb,
                     kv_cache_gb: kv_gb,
@@ -393,12 +1139,29 @@ fn evaluate_model_fits(pool: Option<&GpuPool>, ram_gb: f64, context_length: u32)
                     total_gb: best_total,
                     verdict: best_verdict,
                     gpus_used: best_k,
+                    tok_s_min,
+                    tok_s_max,
+                    speed_tier,
                 });
             } else {
                 let total_gb = weights_gb + kv_gb + BASE_OVERHEAD_GB;
                 let verdict = fit_verdict(total_gb, None, ram_gb);
+                let speed = estimate_speed(
+                    &verdict,
+                    active_weights_gb,
+                    weights_gb,
+                    kv_gb,
+                    BASE_OVERHEAD_GB,
+                    None,
+                    None,
+                    cpu_model,
+                );
+                let (tok_s_min, tok_s_max, speed_tier) = match speed {
+                    Some((lo, hi, tier)) => (Some(lo), Some(hi), Some(tier)),
+                    None => (None, None, None),
+                };
                 fits.push(ModelFit {
-                    model: spec.name.to_string(),
+                    model: spec.name.clone(),
                     quant: quant.to_string(),
                     weights_gb,
                     kv_cache_gb: kv_gb,
@@ -406,6 +1169,9 @@ fn evaluate_model_fits(pool: Option<&GpuPool>, ram_gb: f64, context_length: u32)
                     total_gb,
                     verdict,
                     gpus_used: 0,
+                    tok_s_min,
+                    tok_s_max,
+                    speed_tier,
                 });
             }
         }
@@ -496,11 +1262,12 @@ fn detect_ai_backend(pool: Option<&GpuPool>, primary: Option<&GpuInfo>, cpu_mode
     "CPU Inference".to_string()
 }
 
-fn size_label_for_model(name: &str) -> &'static str {
-    POPULAR_MODELS
+fn size_label_for_model<'a>(catalog: &'a ModelCatalog, name: &str) -> &'a str {
+    catalog
+        .models
         .iter()
         .find(|m| m.name == name)
-        .map(|m| m.size_label)
+        .map(|m| m.size_label.as_str())
         .unwrap_or("?")
 }
 
@@ -526,6 +1293,7 @@ fn summarize_local_ai(
     pool: Option<&GpuPool>,
     backend: &str,
     llm_models: &[ModelFit],
+    catalog: &ModelCatalog,
 ) -> (String, String, String, String) {
     let vram = pool.map(|p| p.pooled_gb).unwrap_or(0.0);
 
@@ -554,13 +1322,13 @@ fn summarize_local_ai(
     let max_gpu_q4 = llm_models
         .iter()
         .filter(|m| m.quant == "Q4_K_M" && is_gpu_fit(&m.verdict))
-        .last()
-        .map(|m| size_label_for_model(&m.model));
+        .max_by(|a, b| a.weights_gb.total_cmp(&b.weights_gb))
+        .map(|m| size_label_for_model(catalog, &m.model));
     let max_gpu_q8 = llm_models
         .iter()
         .filter(|m| m.quant == "Q8" && is_gpu_fit(&m.verdict))
-        .last()
-        .map(|m| size_label_for_model(&m.model));
+        .max_by(|a, b| a.weights_gb.total_cmp(&b.weights_gb))
+        .map(|m| size_label_for_model(catalog, &m.model));
 
     let max_gpu_llm = if pool.is_none() {
         "N/A (no high-VRAM GPU)".to_string()
@@ -576,8 +1344,8 @@ fn summarize_local_ai(
     let max_any_q4 = llm_models
         .iter()
         .filter(|m| m.quant == "Q4_K_M" && is_any_fit(&m.verdict))
-        .last()
-        .map(|m| size_label_for_model(&m.model));
+        .max_by(|a, b| a.weights_gb.total_cmp(&b.weights_gb))
+        .map(|m| size_label_for_model(catalog, &m.model));
 
     let max_hybrid_llm = if pool.is_some_and(|p| p.unified_memory) {
         "N/A (shared memory)".to_string()
@@ -1082,5 +1850,236 @@ mod tests {
         for i in 1..=6 {
             assert!(json.contains(&format!("NVIDIA RTX Card {}", i)));
         }
+    }
+
+    fn find_fit<'a>(caps: &'a CapabilitiesReport, model: &str, quant: &str) -> &'a ModelFit {
+        caps.llm_models
+            .iter()
+            .find(|m| m.model == model && m.quant == quant)
+            .unwrap()
+    }
+
+    #[test]
+    fn gpu_estimate_is_a_realistic_range_and_fast() {
+        let hw = base_hw();
+        let caps = evaluate_capabilities(&hw, 8192);
+        let fit = find_fit(&caps, "Llama 3.1 8B", "Q4_K_M");
+        assert_eq!(fit.verdict, "GPU");
+        let lo = fit.tok_s_min.unwrap();
+        let hi = fit.tok_s_max.unwrap();
+        assert!(lo > 50.0 && hi > lo && hi < 200.0, "unexpected range {lo}-{hi}");
+        assert_eq!(fit.speed_tier.as_deref(), Some("fast"));
+    }
+
+    #[test]
+    fn apple_silicon_uses_unified_memory_bandwidth() {
+        let mut hw = base_hw();
+        hw.cpu_model = "Apple M4 Pro".to_string();
+        hw.mem_total_mb = 24576;
+        hw.gpus = vec![GpuInfo {
+            name: "Apple M4 Pro".to_string(),
+            vendor: GpuVendor::Apple,
+            discrete: false,
+            vram_mb: Some((24576 * 70) / 100),
+            unified_memory: true,
+            bus_id: None,
+        }];
+        let caps = evaluate_capabilities(&hw, 8192);
+        let fit = find_fit(&caps, "Llama 3.1 8B", "Q4_K_M");
+        assert!(fit.verdict == "GPU" || fit.verdict == "GPU (Tight)");
+        let lo = fit.tok_s_min.unwrap();
+        let hi = fit.tok_s_max.unwrap();
+        // M4 Pro nominal bandwidth 273 GB/s -> roughly 33-45 tok/s for 8B Q4.
+        assert!(lo > 20.0 && hi > lo && hi < 60.0, "unexpected range {lo}-{hi}");
+        assert_eq!(fit.speed_tier.as_deref(), Some("fast"));
+    }
+
+    #[test]
+    fn cpu_only_uses_conservative_system_ram_fallback() {
+        let mut hw = base_hw();
+        hw.gpus.clear();
+        hw.cpu_model = "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz".to_string();
+        hw.mem_total_mb = 32768;
+        let caps = evaluate_capabilities(&hw, 8192);
+        let fit = find_fit(&caps, "Llama 3.1 8B", "Q4_K_M");
+        assert_eq!(fit.verdict, "CPU");
+        let lo = fit.tok_s_min.unwrap();
+        let hi = fit.tok_s_max.unwrap();
+        // 40 GB/s conservative fallback, 40-65% CPU efficiency -> ~3.3-5.3 tok/s.
+        assert!(lo > 2.0 && lo < 5.0, "unexpected min {lo}");
+        assert!(hi > lo && hi < 7.0, "unexpected max {hi}");
+        assert_eq!(fit.speed_tier.as_deref(), Some("usable"));
+    }
+
+    #[test]
+    fn hybrid_2gb_vram_plus_32gb_ram_penalizes_offload() {
+        let mut hw = base_hw();
+        hw.cpu_model = "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz".to_string();
+        hw.mem_total_mb = 32768;
+        hw.gpus = vec![gpu(
+            "NVIDIA GeForce GTX 960",
+            GpuVendor::Nvidia,
+            true,
+            Some(2048),
+        )];
+        let caps = evaluate_capabilities(&hw, 8192);
+        let hybrid = find_fit(&caps, "Llama 3.1 8B", "Q4_K_M");
+        assert_eq!(hybrid.verdict, "Hybrid");
+        let lo = hybrid.tok_s_min.unwrap();
+        let hi = hybrid.tok_s_max.unwrap();
+        assert!(lo > 0.0 && lo < 3.0 && hi > lo && hi < 4.0, "unexpected range {lo}-{hi}");
+        assert_eq!(hybrid.speed_tier.as_deref(), Some("crawl"));
+
+        // Offload must not be estimated faster than the same machine's CPU-only path.
+        hw.gpus.clear();
+        let cpu_caps = evaluate_capabilities(&hw, 8192);
+        let cpu_only = find_fit(&cpu_caps, "Llama 3.1 8B", "Q4_K_M");
+        assert!(hybrid.tok_s_max.unwrap() < cpu_only.tok_s_max.unwrap());
+    }
+
+    #[test]
+    fn moe_fits_by_total_weights_but_speeds_by_active_weights() {
+        let caps = evaluate_capabilities(&base_hw(), 8192);
+        let moe = find_fit(&caps, "Qwen3 30B-A3B", "Q4_K_M");
+        let dense = find_fit(&caps, "Qwen 2.5 32B", "Q4_K_M");
+
+        // Memory fit uses the full 30B parameter footprint, not the 3B active slice.
+        assert!(moe.weights_gb > 18.0);
+        assert!(moe.total_gb > 20.0);
+        assert!(moe.verdict == "GPU (Tight)" || moe.verdict == "GPU");
+
+        // Tokens/sec uses only active weights, so MoE is far faster than dense 32B.
+        assert!(moe.tok_s_min.unwrap() > 100.0);
+        assert!(moe.tok_s_min.unwrap() > dense.tok_s_min.unwrap() * 5.0);
+        assert!(moe.tok_s_max.unwrap() > dense.tok_s_max.unwrap() * 5.0);
+    }
+
+    #[test]
+    fn caps_display_and_json_include_bandwidth_estimates() {
+        let hw = base_hw();
+        let caps = evaluate_capabilities(&hw, 8192);
+        let report = evaluate_lifecycle(&hw, SimpleDate::new(2026, 12, 21));
+
+        let hud = render_gaming(&hw, &report, Some(&caps), true, false, false);
+        assert!(hud.contains("tok/s"));
+        assert!(hud.contains("bandwidth-based estimates, not measured benchmarks"));
+
+        let classic = crate::display::render_classic(&hw, &report, Some(&caps), true, false, false);
+        assert!(classic.contains("tok/s"));
+        assert!(classic.contains("bandwidth-based estimates, not measured benchmarks"));
+
+        let json = render_json(&hw, &report, Some(&caps));
+        assert!(json.contains("\"tok_s_min\":"));
+        assert!(json.contains("\"tok_s_max\":"));
+        assert!(json.contains("\"speed_tier\": \"fast\""));
+    }
+
+    #[test]
+    fn parses_valid_catalog_and_defaults_dense_active_weights() {
+        let valid = r#"{
+          "schema_version": 1,
+          "updated": "2026-12-21",
+          "models": [
+            {
+              "name": "Dense 8B",
+              "size_label": "8B",
+              "q4_weights_gb": 4.9,
+              "q8_weights_gb": 8.5,
+              "layers": 32,
+              "kv_heads": 8,
+              "head_dim": 128
+            },
+            {
+              "name": "MoE 30B-A3B",
+              "size_label": "30B-A3B",
+              "q4_weights_gb": 18.6,
+              "q8_weights_gb": 32.0,
+              "q4_active_weights_gb": 2.1,
+              "q8_active_weights_gb": 3.6,
+              "layers": 48,
+              "kv_heads": 4,
+              "head_dim": 128
+            }
+          ]
+        }"#;
+        let catalog = parse_catalog(valid).unwrap();
+        assert_eq!(catalog.schema_version, 1);
+        assert_eq!(catalog.updated, "2026-12-21");
+        assert_eq!(catalog.models.len(), 2);
+        assert_eq!(catalog.models[0].q4_active_weights_gb, 4.9);
+        assert_eq!(catalog.models[0].q8_active_weights_gb, 8.5);
+        assert_eq!(catalog.models[1].q4_active_weights_gb, 2.1);
+        assert_eq!(catalog.models[1].q8_active_weights_gb, 3.6);
+        assert_eq!(catalog.models[1].size_label, "30B-A3B");
+    }
+
+    #[test]
+    fn rejects_malformed_catalogs_with_errors() {
+        let malformed = [
+            "",
+            "{",
+            r#"{"schema_version": 1, "models": [}"#,
+            r#"{"schema_version": 2, "models": []}"#,
+            r#"{"schema_version": 1, "models": []}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X"}]}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": -1, "q8_weights_gb": 2, "layers": 1, "kv_heads": 1, "head_dim": 1}]}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "q4_active_weights_gb": 4, "layers": 1, "kv_heads": 1, "head_dim": 1}]}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "layers": 1.5, "kv_heads": 1, "head_dim": 1}]}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "layers": 1, "kv_heads": 1, "head_dim": 1},]}"#,
+            r#"{"schema_version": 1, "models": [], "note": "bad \q escape"}"#,
+        ];
+        for input in malformed {
+            let err = parse_catalog(input).expect_err(input);
+            assert!(!err.is_empty(), "empty error for {input}");
+        }
+    }
+
+    #[test]
+    fn custom_and_malformed_user_catalogs_fallback_as_designed() {
+        let dir = std::env::temp_dir().join(format!(
+            "lifefetch-models-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, "{ definitely not json").unwrap();
+        let fallback = load_catalog_with_config(None, Some(&bad)).unwrap();
+        assert!(fallback.warning.is_some());
+        assert_eq!(fallback.catalog, *embedded_catalog());
+
+        let missing = dir.join("missing.json");
+        let missing_load = load_catalog_with_config(None, Some(&missing)).unwrap();
+        assert!(missing_load.warning.is_none());
+        assert_eq!(missing_load.catalog, *embedded_catalog());
+
+        let explicit = load_catalog_with_config(Some(&bad), None);
+        assert!(explicit.is_err());
+
+        let custom = r#"{
+          "schema_version": 1,
+          "models": [{
+            "name": "Custom 1B",
+            "size_label": "1B",
+            "q4_weights_gb": 0.7,
+            "q8_weights_gb": 1.2,
+            "layers": 16,
+            "kv_heads": 4,
+            "head_dim": 64
+          }]
+        }"#;
+        let good = dir.join("good.json");
+        std::fs::write(&good, custom).unwrap();
+        let loaded = load_catalog_with_config(None, Some(&good)).unwrap();
+        assert!(loaded.warning.is_none());
+        assert_eq!(loaded.catalog.models.len(), 1);
+        assert_eq!(loaded.catalog.models[0].name, "Custom 1B");
+
+        let explicit_good = load_catalog_with_config(Some(&good), Some(&bad)).unwrap();
+        assert!(explicit_good.warning.is_none());
+        assert_eq!(explicit_good.catalog.models[0].name, "Custom 1B");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
