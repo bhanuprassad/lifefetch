@@ -371,6 +371,10 @@ pub fn render_gaming(
             overhead_label(c),
             pal.reset
         ));
+        info.push(format!(
+            "{}Note: tok/s are bandwidth-based estimates, not measured benchmarks{}",
+            pal.dim, pal.reset
+        ));
         for line in format_model_fit_lines(&c.llm_models, &pal) {
             info.push(line);
         }
@@ -570,6 +574,10 @@ pub fn render_classic(
             overhead_label(c),
             pal.reset
         ));
+        info.push(format!(
+            "{}Note: tok/s are bandwidth-based estimates, not measured benchmarks{}",
+            pal.dim, pal.reset
+        ));
         for line in format_model_fit_lines(&c.llm_models, &pal) {
             info.push(line);
         }
@@ -681,24 +689,53 @@ fn format_verdict_tag(fit: &ModelFit, pal: &Palette) -> String {
     }
 }
 
+fn format_tok_s_range(lo: f64, hi: f64) -> String {
+    let lo = lo.max(0.0);
+    let hi = hi.max(lo);
+    if hi < 1.0 {
+        format!("~{:.1}-{:.1} tok/s", lo, hi)
+    } else if hi < 10.0 {
+        let lo_r = lo.round().max(1.0);
+        let hi_r = hi.round().max(lo_r);
+        format!("~{:.0}-{:.0} tok/s", lo_r, hi_r)
+    } else {
+        format!("~{:.0}-{:.0} tok/s", lo.round(), hi.round())
+    }
+}
+
+fn format_speed_suffix(fit: &ModelFit) -> String {
+    match (fit.tok_s_min, fit.tok_s_max) {
+        (Some(lo), Some(hi)) => {
+            let range = format_tok_s_range(lo, hi);
+            match &fit.speed_tier {
+                Some(tier) => format!(" {} ({})", range, tier),
+                None => format!(" {}", range),
+            }
+        }
+        _ => String::new(),
+    }
+}
+
 fn format_model_fit_lines(fits: &[ModelFit], pal: &Palette) -> Vec<String> {
     let mut lines = Vec::new();
     for pair in fits.chunks(2) {
         let q4 = &pair[0];
         let q4_str = format!(
-            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}",
+            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}{}",
             q4.weights_gb,
             q4.kv_cache_gb,
             q4.total_gb,
-            format_verdict_tag(q4, pal)
+            format_verdict_tag(q4, pal),
+            format_speed_suffix(q4)
         );
         let q8_str = if let Some(q8) = pair.get(1) {
             format!(
-                "  |  Q8: {:.1}+{:.1}KV={:.1}G {}",
+                "  |  Q8: {:.1}+{:.1}KV={:.1}G {}{}",
                 q8.weights_gb,
                 q8.kv_cache_gb,
                 q8.total_gb,
-                format_verdict_tag(q8, pal)
+                format_verdict_tag(q8, pal),
+                format_speed_suffix(q8)
             )
         } else {
             String::new()
@@ -830,8 +867,21 @@ pub fn render_json(
             .llm_models
             .iter()
             .map(|m| {
+                let tok_min = m
+                    .tok_s_min
+                    .map(|v| format!("{:.1}", v))
+                    .unwrap_or_else(|| "null".to_string());
+                let tok_max = m
+                    .tok_s_max
+                    .map(|v| format!("{:.1}", v))
+                    .unwrap_or_else(|| "null".to_string());
+                let speed_tier = m
+                    .speed_tier
+                    .as_ref()
+                    .map(|tier| format!("\"{}\"", esc(tier)))
+                    .unwrap_or_else(|| "null".to_string());
                 format!(
-                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}", "gpus_used": {} }}"#,
+                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}", "gpus_used": {}, "tok_s_min": {}, "tok_s_max": {}, "speed_tier": {} }}"#,
                     esc(&m.model),
                     esc(&m.quant),
                     m.weights_gb,
@@ -839,7 +889,10 @@ pub fn render_json(
                     m.overhead_gb,
                     m.total_gb,
                     esc(&m.verdict),
-                    m.gpus_used
+                    m.gpus_used,
+                    tok_min,
+                    tok_max,
+                    speed_tier
                 )
             })
             .collect();
@@ -974,6 +1027,9 @@ mod tests {
                 total_gb: 22.7,
                 verdict: "GPU (Tight)".to_string(),
                 gpus_used: 1,
+                tok_s_min: None,
+                tok_s_max: None,
+                speed_tier: None,
             },
             ModelFit {
                 model: "Qwen 2.5 32B".to_string(),
@@ -984,6 +1040,9 @@ mod tests {
                 total_gb: 37.6,
                 verdict: "Hybrid".to_string(),
                 gpus_used: 1,
+                tok_s_min: None,
+                tok_s_max: None,
+                speed_tier: None,
             },
         ];
         let lines = format_model_fit_lines(&fits, &pal);
