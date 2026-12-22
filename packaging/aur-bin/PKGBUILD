@@ -17,7 +17,7 @@ source=(
   "$_pkgname-LICENSE-$pkgver::https://raw.githubusercontent.com/bhanuprassad/$_pkgname/v$pkgver/LICENSE"
 )
 sha256sums=(
-  '72e83a2b8068c83c906d07d20a4c7de36f86e7d7570009fc1d6d46736faefd5f'
+  '89a319d7829d26066b2f455ee6b6e49b50e0226f40b942c0471cae870c96da2e'
   'd46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8'
 )
 

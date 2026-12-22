@@ -14,7 +14,7 @@ pkgbase = lifefetch-bin
 	options = !debug
 	source = lifefetch-0.2.6-x86_64.tar.gz::https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.6/lifefetch-v0.2.6-x86_64-unknown-linux-gnu.tar.gz
 	source = lifefetch-LICENSE-0.2.6::https://raw.githubusercontent.com/bhanuprassad/lifefetch/v0.2.6/LICENSE
-	sha256sums = 72e83a2b8068c83c906d07d20a4c7de36f86e7d7570009fc1d6d46736faefd5f
+	sha256sums = 89a319d7829d26066b2f455ee6b6e49b50e0226f40b942c0471cae870c96da2e
 	sha256sums = d46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8
 
 pkgname = lifefetch-bin

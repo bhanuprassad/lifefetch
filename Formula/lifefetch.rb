@@ -2,7 +2,7 @@ class Lifefetch < Formula
   desc "Terminal HUD for hardware era, gaming and local LLM fit"
   homepage "https://github.com/bhanuprassad/lifefetch"
   url "https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.6.tar.gz"
-  sha256 "9d80d495ac9dbcb7704b81bd4ff735601fbfca9960a3bc47b6fc5f454aee5e4c"
+  sha256 "7364231d08bf20d737b6a9d2486e628652459d773285fd3a51fec8817e9ce7ea"
   license "MIT"
   head "https://github.com/bhanuprassad/lifefetch.git", branch: "main"
 

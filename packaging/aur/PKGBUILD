@@ -11,7 +11,7 @@ makedepends=('cargo')
 optdepends=('pciutils: GPU model detection via lspci')
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('9d80d495ac9dbcb7704b81bd4ff735601fbfca9960a3bc47b6fc5f454aee5e4c')
+sha256sums=('7364231d08bf20d737b6a9d2486e628652459d773285fd3a51fec8817e9ce7ea')
 
 prepare() {
   cd "$pkgname-$pkgver"
