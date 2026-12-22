@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           lifefetch
-Version:        0.2.5
+Version:        0.2.6
 Release:        1%{?dist}
 Summary:        Terminal HUD for hardware era, gaming and local LLM fit
 
@@ -41,6 +41,10 @@ install -Dpm 0755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 %{_bindir}/%{name}
 
 %changelog
+* Mon Dec 21 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.6-1
+- Add bandwidth-based tokens/sec estimates, MoE model support and updatable catalog
+- Add --models/--update-models flags and make --context enable --caps
+
 * Sat Dec 12 2026 Bhanu Pilleti <bhanuprassad@users.noreply.github.com> - 0.2.5-1
 - Fix unified memory, gaming scores, battery estimates and chassis detection
 - Show platform date confidence and allow a custom Apple Silicon memory budget

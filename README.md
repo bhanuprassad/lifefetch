@@ -267,6 +267,8 @@ The Linux desktop and MacBook Pro outputs come from native runs with usernames a
   - Surfaces RPG **Era**, **Class**, **Level**, **Buffs** (including `Silicon Veteran`), and real **Debuffs** — or pass `--roast` for the cheeky `HARDWARE EOL / EXPIRED` mode.
 - **Omarchy-Inspired Power & Battery Telemetry**: Live wattage draw, battery health %, cycle count, firmware charge cap, and active power profile.
 - **Gaming & Local AI/LLM Capabilities (`--caps`, `--context`)**: Scores gaming resolution/FPS tier and computes per-model fit verdicts (`GPU`, `GPU (Tight)`, `Hybrid`, `CPU`, `No Fit`) across `Q4_K_M` and `Q8` using model weights + FP16 GQA KV-cache at your chosen `--context` length (`8k`, `32k`, etc.).
+  - **Bandwidth-based token estimates**: Estimates decode speed as a range (`tok_s_min`/`tok_s_max` plus `crawl`/`usable`/`fast` tier) from nominal GPU/SoC memory bandwidth or a conservative system-RAM fallback, scaled by backend efficiency. Hybrid offload blends VRAM and RAM bandwidth with a PCIe penalty. These are bandwidth-based estimates, not measured benchmarks.
+  - **MoE & updatable catalog**: Dense and Mixture-of-Experts models come from a versioned embedded `models.json`. MoE memory fit uses total weights while speed uses active weights. Override with `--models <PATH>`, load `~/.config/lifefetch/models.json` when present, or opt in to `--update-models`.
   - **Multi-GPU**: Gaming scores each GPU independently and uses the highest score. Model rules take precedence for the RTX 3060 and 3070. Local AI pools VRAM only across discrete GPUs of the **same vendor** (CUDA across NVIDIA, ROCm/Vulkan across AMD; one llama.cpp/vLLM build typically targets one backend, so mixed-vendor rigs use the largest same-vendor pool and report other discrete cards as not pooled). iGPUs and AMD APU carve-outs are not counted as VRAM. Splitting across `k` cards adds `~0.5 GiB` of runtime/compute overhead per extra GPU (`0.8 + 0.5 * (k - 1)` GiB); verdict thresholds remain `GPU` ≤ 90% of pooled VRAM, `GPU (Tight)` ≤ 100%, `Hybrid` ≤ VRAM + 85% RAM on discrete GPUs only. These are fit estimates only—real layer splits are uneven and throughput depends on PCIe/NVLink bandwidth. Intel Arc VRAM detection is best-effort.
 
 ---
@@ -278,8 +280,10 @@ The Linux desktop and MacBook Pro outputs come from native runs with usernames a
 | *(default)* | Gaming HUD with hardware era, buffs, debuffs and lifecycle timeline |
 | `-v`, `--verbose` | Show per-component lifecycle estimates |
 | `-C`, `--caps` | Show Gaming & Local AI/LLM hardware capabilities |
-| `-x`, `--context <TOKENS>` | Context length for per-model LLM fit (`8k`, `32k`, `16384`) [default: `8k`] |
+| `-x`, `--context <TOKENS>` | Context length for per-model LLM fit (`8k`, `32k`, `16384`) [default: `8k`]. Enables `--caps`. |
 | `--unified-memory-pct <N>` | Apple Silicon AI memory budget, 1–100% (default 70%). Enables `--caps`. |
+| `--models <PATH>` | Load a custom models.json catalog |
+| `--update-models` | Fetch and save the latest models.json catalog (network access) |
 | `-c`, `--classic` | Use classic neofetch-style layout |
 | `--roast` | Use cheeky `HARDWARE EOL / EXPIRED` roast wording |
 | `-j`, `--json` | Output full report as JSON |
@@ -299,7 +303,7 @@ The Linux desktop and MacBook Pro outputs come from native runs with usernames a
 - **Rated Lifespan Baselines**: Applies typical useful-life baselines by chassis type — **9 years** (Desktop), **6 years** (Laptop), **9 years** (Server), **5 years** (VM). Machines running past their typical lifecycle window are celebrated as **Veteran** (`+overtime`), not marked broken.
 - **Storage**: Rated at **6 years** (NVMe/SSD) or **5 years** (HDD), anchored to platform birth because rootless probing does not invoke `smartctl` for drive power-on hours.
 - **Battery** *(laptops)*: Uses live `sysfs` / `ioreg` capacity (`full / design`), treating **70% design capacity** as battery EOL. When capacity counters are missing or invalid, lifefetch shows `health unknown` and skips the battery lifespan estimate. Charge and cycle readings remain visible when available. JSON reports `battery_health_pct` as `null` when health is unavailable.
-- **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / 70% of unified RAM by default on Apple Silicon). Gaming scores are rough tiers, not FPS benchmarks. Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card) and estimates `Q4_K_M` / `Q8` fit—not token/s speed. Intel Arc VRAM probing is best-effort.
+- **Gaming & Local AI (`--caps`)**: Detects each GPU separately via `lspci -D`, `nvidia-smi`, and `/sys/class/drm/card*` (or `system_profiler` / 70% of unified RAM by default on Apple Silicon). Gaming scores are rough tiers, not FPS benchmarks. Local AI pools VRAM within the largest same-vendor discrete GPU pool (+0.5 GiB overhead per extra card), estimates `Q4_K_M` / `Q8` fit, and reports bandwidth-based token/s ranges—not measured benchmarks. Intel Arc VRAM probing is best-effort.
 
 > **Missing hardware, wrong CPU launch date, or running a multi-GPU rig?** Multi-GPU detection and VRAM pooling (2×/4×/8× NVIDIA, multi-AMD, mixed-vendor, Intel Arc) are new in `v0.2.3` and need real-world feedback—please [open an issue](https://github.com/bhanuprassad/lifefetch/issues/new) with your `lifefetch --caps --json` output after removing the `host` field.
 
@@ -312,9 +316,9 @@ The Linux desktop and MacBook Pro outputs come from native runs with usernames a
 brew install --build-from-source https://raw.githubusercontent.com/bhanuprassad/lifefetch/main/Formula/lifefetch.rb
 ```
 
-**Prebuilt Linux `x86_64` Binary (`v0.2.5`):**
+**Prebuilt Linux `x86_64` Binary (`v0.2.6`):**
 ```bash
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.5/lifefetch-v0.2.5-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/bhanuprassad/lifefetch/releases/download/v0.2.6/lifefetch-v0.2.6-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin
 ```
 
 **Arch Linux / Omarchy (`lifefetch-bin` — prebuilt `x86_64`, no Rust toolchain required):**
@@ -331,14 +335,14 @@ mkdir -p /tmp/lifefetch-aur && cd /tmp/lifefetch-aur && curl -fsSL https://raw.g
 **Debian / Ubuntu (`.deb`, `x86_64` and `arm64`):**
 ```bash
 # Set VER to the latest release that lists .deb/.rpm files under Assets
-VER=0.2.5
+VER=0.2.6
 curl -fsSLO https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch_${VER}-1_amd64.deb   # arm64: ..._arm64.deb
 sudo apt install ./lifefetch_${VER}-1_amd64.deb
 ```
 
 **Fedora / RHEL / openSUSE (`.rpm`, `x86_64` and `aarch64`):**
 ```bash
-VER=0.2.5
+VER=0.2.6
 sudo dnf install https://github.com/bhanuprassad/lifefetch/releases/download/v${VER}/lifefetch-${VER}-1.x86_64.rpm   # aarch64: ...-1.aarch64.rpm
 ```
 Each release also lists `SHA256SUMS-x86_64.txt` and `SHA256SUMS-aarch64.txt`; verify with `sha256sum -c`.

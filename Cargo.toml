@@ -1,6 +1,6 @@
 [package]
 name = "lifefetch"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2021"
 description = "A tiny Rust CLI that reveals your hardware's era, gaming potential and which local AI models it can run."
 license = "MIT"
