@@ -1,7 +1,7 @@
 # Maintainer: Bhanu Pilleti <bhanuprassad@users.noreply.github.com>
 pkgname=lifefetch-bin
 _pkgname=lifefetch
-pkgver=0.2.5
+pkgver=0.2.6
 pkgrel=1
 pkgdesc="Terminal HUD for hardware era, gaming and local LLM fit (prebuilt binary)"
 arch=('x86_64')
@@ -17,7 +17,7 @@ source=(
   "$_pkgname-LICENSE-$pkgver::https://raw.githubusercontent.com/bhanuprassad/$_pkgname/v$pkgver/LICENSE"
 )
 sha256sums=(
-  '098e366d024e6024447d44f6f8dcc8a0658894c14fa8baa59a4ca5687f755448'
+  '72e83a2b8068c83c906d07d20a4c7de36f86e7d7570009fc1d6d46736faefd5f'
   'd46e2dda647896610a78bba9a04b29b2f19523804308d4f8b28199a2f57082a8'
 )
 

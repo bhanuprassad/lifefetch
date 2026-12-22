@@ -1,6 +1,6 @@
 pkgbase = lifefetch
 	pkgdesc = Terminal HUD for hardware era, gaming and local LLM fit
-	pkgver = 0.2.5
+	pkgver = 0.2.6
 	pkgrel = 1
 	url = https://github.com/bhanuprassad/lifefetch
 	arch = x86_64
@@ -11,7 +11,7 @@ pkgbase = lifefetch
 	depends = glibc
 	optdepends = pciutils: GPU model detection via lspci
 	options = !debug
-	source = lifefetch-0.2.5.tar.gz::https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.5.tar.gz
-	sha256sums = 0f3bcb68da9bcf4c7a64ce7d39634acb458c6e35122ba26be42ac11f22bf31a8
+	source = lifefetch-0.2.6.tar.gz::https://github.com/bhanuprassad/lifefetch/archive/refs/tags/v0.2.6.tar.gz
+	sha256sums = 9d80d495ac9dbcb7704b81bd4ff735601fbfca9960a3bc47b6fc5f454aee5e4c
 
 pkgname = lifefetch
