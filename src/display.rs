@@ -128,6 +128,7 @@ fn show_date_confidence(info: &mut Vec<String>, pal: &Palette, report: &Lifecycl
     }
 }
 
+#[allow(dead_code)]
 pub fn render_gaming(
     hw: &SystemHardware,
     report: &LifecycleReport,
@@ -135,6 +136,18 @@ pub fn render_gaming(
     no_color: bool,
     verbose: bool,
     roast: bool,
+) -> String {
+    render_gaming_with_options(hw, report, caps, no_color, verbose, roast, false)
+}
+
+pub fn render_gaming_with_options(
+    hw: &SystemHardware,
+    report: &LifecycleReport,
+    caps: Option<&CapabilitiesReport>,
+    no_color: bool,
+    verbose: bool,
+    roast: bool,
+    all_models: bool,
 ) -> String {
     let pal = Palette::new(no_color, report.status, roast);
     let mut info: Vec<String> = Vec::new();
@@ -375,7 +388,7 @@ pub fn render_gaming(
             "{}Note: tok/s are bandwidth-based estimates, not measured benchmarks{}",
             pal.dim, pal.reset
         ));
-        for line in format_model_fit_lines(&c.llm_models, &pal) {
+        for line in format_model_fit_lines_visible(&c.llm_models, &pal, verbose || all_models) {
             info.push(line);
         }
     }
@@ -388,6 +401,7 @@ pub fn render_gaming(
     join_columns(&GAMING_LOGO, &info, pal.status, pal.reset)
 }
 
+#[allow(dead_code)]
 pub fn render_classic(
     hw: &SystemHardware,
     report: &LifecycleReport,
@@ -395,6 +409,18 @@ pub fn render_classic(
     no_color: bool,
     verbose: bool,
     roast: bool,
+) -> String {
+    render_classic_with_options(hw, report, caps, no_color, verbose, roast, false)
+}
+
+pub fn render_classic_with_options(
+    hw: &SystemHardware,
+    report: &LifecycleReport,
+    caps: Option<&CapabilitiesReport>,
+    no_color: bool,
+    verbose: bool,
+    roast: bool,
+    all_models: bool,
 ) -> String {
     let pal = Palette::new(no_color, report.status, roast);
     let mut info: Vec<String> = Vec::new();
@@ -578,7 +604,7 @@ pub fn render_classic(
             "{}Note: tok/s are bandwidth-based estimates, not measured benchmarks{}",
             pal.dim, pal.reset
         ));
-        for line in format_model_fit_lines(&c.llm_models, &pal) {
+        for line in format_model_fit_lines_visible(&c.llm_models, &pal, verbose || all_models) {
             info.push(line);
         }
     }
@@ -716,19 +742,83 @@ fn format_speed_suffix(fit: &ModelFit) -> String {
     }
 }
 
-fn format_model_fit_lines(fits: &[ModelFit], pal: &Palette) -> Vec<String> {
-    let mut lines = Vec::new();
-    for pair in fits.chunks(2) {
+fn visible_width(s: &str) -> usize {
+    let mut width = 0usize;
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                while let Some(&next) = chars.peek() {
+                    chars.next();
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            width += 1;
+        }
+    }
+    width
+}
+
+fn format_model_fit_lines_visible(
+    fits: &[ModelFit],
+    pal: &Palette,
+    show_all: bool,
+) -> Vec<String> {
+    let all_pairs: Vec<&[ModelFit]> = fits.chunks(2).collect();
+    let has_featured = all_pairs
+        .iter()
+        .any(|pair| pair.first().is_some_and(|fit| fit.featured));
+    let visible_pairs: Vec<&[ModelFit]> = if show_all || !has_featured {
+        all_pairs.clone()
+    } else {
+        all_pairs
+            .iter()
+            .copied()
+            .filter(|pair| pair.first().is_some_and(|fit| fit.featured))
+            .collect()
+    };
+    if visible_pairs.is_empty() {
+        return Vec::new();
+    }
+
+    let rows: Vec<(&[ModelFit], String)> = visible_pairs
+        .iter()
+        .map(|pair| {
+            let q4 = &pair[0];
+            let q4_str = format!(
+                "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}{}",
+                q4.weights_gb,
+                q4.kv_cache_gb,
+                q4.total_gb,
+                format_verdict_tag(q4, pal),
+                format_speed_suffix(q4)
+            );
+            (*pair, q4_str)
+        })
+        .collect();
+
+    let model_width = rows
+        .iter()
+        .map(|(pair, _)| visible_width(&pair[0].model))
+        .max()
+        .unwrap_or(0)
+        .max(13);
+    let q4_width = rows
+        .iter()
+        .map(|(_, q4_str)| visible_width(q4_str))
+        .max()
+        .unwrap_or(0);
+
+    let mut lines = Vec::with_capacity(rows.len() + usize::from(!show_all));
+    for (pair, q4_str) in &rows {
         let q4 = &pair[0];
-        let q4_str = format!(
-            "Q4_K_M: {:.1}+{:.1}KV={:.1}G {}{}",
-            q4.weights_gb,
-            q4.kv_cache_gb,
-            q4.total_gb,
-            format_verdict_tag(q4, pal),
-            format_speed_suffix(q4)
-        );
-        let q8_str = if let Some(q8) = pair.get(1) {
+        let model_pad = model_width.saturating_sub(visible_width(&q4.model));
+        let q4_pad = q4_width.saturating_sub(visible_width(q4_str));
+        let q8_suffix = if let Some(q8) = pair.get(1) {
             format!(
                 "  |  Q8: {:.1}+{:.1}KV={:.1}G {}{}",
                 q8.weights_gb,
@@ -741,8 +831,24 @@ fn format_model_fit_lines(fits: &[ModelFit], pal: &Palette) -> Vec<String> {
             String::new()
         };
         lines.push(format!(
-            "{}{:<13}{} {}{}",
-            pal.bold, q4.model, pal.reset, q4_str, q8_str
+            "{}{}{}{} {}{}{}",
+            pal.bold,
+            q4.model,
+            " ".repeat(model_pad),
+            pal.reset,
+            q4_str,
+            " ".repeat(q4_pad),
+            q8_suffix
+        ));
+    }
+
+    let hidden = all_pairs.len().saturating_sub(visible_pairs.len());
+    if !show_all && hidden > 0 {
+        lines.push(format!(
+            "{}Showing {} featured tiers; use --all-models for full catalog{}",
+            pal.dim,
+            visible_pairs.len(),
+            pal.reset
         ));
     }
     lines
@@ -881,7 +987,7 @@ pub fn render_json(
                     .map(|tier| format!("\"{}\"", esc(tier)))
                     .unwrap_or_else(|| "null".to_string());
                 format!(
-                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}", "gpus_used": {}, "tok_s_min": {}, "tok_s_max": {}, "speed_tier": {} }}"#,
+                    r#"      {{ "model": "{}", "quant": "{}", "weights_gb": {:.1}, "kv_cache_gb": {:.2}, "overhead_gb": {:.1}, "total_gb": {:.1}, "verdict": "{}", "gpus_used": {}, "tok_s_min": {}, "tok_s_max": {}, "speed_tier": {}, "featured": {} }}"#,
                     esc(&m.model),
                     esc(&m.quant),
                     m.weights_gb,
@@ -892,7 +998,8 @@ pub fn render_json(
                     m.gpus_used,
                     tok_min,
                     tok_max,
-                    speed_tier
+                    speed_tier,
+                    m.featured
                 )
             })
             .collect();
@@ -1030,6 +1137,7 @@ mod tests {
                 tok_s_min: None,
                 tok_s_max: None,
                 speed_tier: None,
+                featured: false,
             },
             ModelFit {
                 model: "Qwen 2.5 32B".to_string(),
@@ -1043,9 +1151,10 @@ mod tests {
                 tok_s_min: None,
                 tok_s_max: None,
                 speed_tier: None,
+                featured: false,
             },
         ];
-        let lines = format_model_fit_lines(&fits, &pal);
+        let lines = format_model_fit_lines_visible(&fits, &pal, true);
         assert_eq!(
             lines,
             vec!["Qwen 2.5 32B  Q4_K_M: 19.9+2.0KV=22.7G [GPU (Tight)]  |  Q8: 34.8+2.0KV=37.6G [Hybrid]"]
@@ -1056,6 +1165,125 @@ mod tests {
         assert_eq!(verdict_color("GPU (Tight)", &pal_color), pal_color.yellow);
         assert_eq!(verdict_color("Hybrid", &pal_color), pal_color.accent);
         assert_eq!(verdict_color("No Fit", &pal_color), pal_color.red);
+    }
+
+    fn fit(
+        model: &str,
+        quant: &str,
+        weights_gb: f64,
+        verdict: &str,
+        speed: Option<(f64, f64, &str)>,
+        featured: bool,
+    ) -> ModelFit {
+        ModelFit {
+            model: model.to_string(),
+            quant: quant.to_string(),
+            weights_gb,
+            kv_cache_gb: 1.0,
+            overhead_gb: 0.8,
+            total_gb: weights_gb + 1.8,
+            verdict: verdict.to_string(),
+            gpus_used: 1,
+            tok_s_min: speed.map(|(lo, _, _)| lo),
+            tok_s_max: speed.map(|(_, hi, _)| hi),
+            speed_tier: speed.map(|(_, _, tier)| tier.to_string()),
+            featured,
+        }
+    }
+
+    #[test]
+    fn featured_filtering_defaults_compact_and_all_shows_everything() {
+        let pal = Palette::new(true, LifeStatus::Healthy, false);
+        let fits = vec![
+            fit("Featured A", "Q4_K_M", 5.0, "GPU", None, true),
+            fit("Featured A", "Q8", 8.0, "GPU", None, true),
+            fit("Hidden B", "Q4_K_M", 10.0, "GPU", None, false),
+            fit("Hidden B", "Q8", 16.0, "GPU (Tight)", None, false),
+        ];
+
+        let compact = format_model_fit_lines_visible(&fits, &pal, false);
+        assert_eq!(compact.len(), 2);
+        assert!(compact[0].contains("Featured A"));
+        assert!(compact.iter().all(|l| !l.contains("Hidden B")));
+        assert!(compact[1].contains("Showing 1 featured tiers; use --all-models for full catalog"));
+
+        let all = format_model_fit_lines_visible(&fits, &pal, true);
+        assert_eq!(all.len(), 2);
+        assert!(all[0].contains("Featured A"));
+        assert!(all[1].contains("Hidden B"));
+        assert!(all.iter().all(|l| !l.contains("Showing")));
+
+        // A custom catalog with no featured flags stays fully visible.
+        let unfeatured: Vec<ModelFit> = fits
+            .into_iter()
+            .map(|mut f| {
+                f.featured = false;
+                f
+            })
+            .collect();
+        let all_unfeatured = format_model_fit_lines_visible(&unfeatured, &pal, false);
+        assert_eq!(all_unfeatured.len(), 2);
+        assert!(all_unfeatured.iter().all(|l| !l.contains("Showing")));
+    }
+
+    fn strip_ansi(s: &str) -> String {
+        let mut out = String::new();
+        let mut escape = false;
+        for ch in s.chars() {
+            if ch == '\x1b' {
+                escape = true;
+            } else if escape {
+                if ch.is_ascii_alphabetic() {
+                    escape = false;
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn model_columns_align_visually_with_ansi_and_varying_widths() {
+        let pal = Palette::new(false, LifeStatus::Healthy, false);
+        let fits = vec![
+            fit("Qwen3 8B", "Q4_K_M", 5.0, "GPU", Some((100.0, 130.0, "fast")), false),
+            fit("Qwen3 8B", "Q8", 8.0, "GPU (Tight)", Some((60.0, 90.0, "fast")), false),
+            fit(
+                "Generic 30B-A3B MoE",
+                "Q4_K_M",
+                18.6,
+                "Hybrid",
+                Some((35.0, 50.0, "usable")),
+                false,
+            ),
+            fit("Generic 30B-A3B MoE", "Q8", 32.0, "No Fit", None, false),
+            fit("Llama 3.3 70B", "Q4_K_M", 42.5, "GPU (Tight)", Some((2.0, 3.0, "crawl")), false),
+            fit("Llama 3.3 70B", "Q8", 75.0, "No Fit", None, false),
+        ];
+        let lines = format_model_fit_lines_visible(&fits, &pal, true);
+        assert_eq!(lines.len(), 3);
+        let plain: Vec<String> = lines.iter().map(|l| strip_ansi(l)).collect();
+        assert!(plain.iter().all(|l| !l.contains('\x1b')));
+
+        let q4_cols: Vec<usize> = plain
+            .iter()
+            .map(|l| l.find("Q4_K_M:").expect("Q4 label"))
+            .collect();
+        let pipe_cols: Vec<usize> = plain
+            .iter()
+            .map(|l| l.find("  |  Q8:").expect("divider"))
+            .collect();
+        assert!(q4_cols.iter().all(|&c| c == q4_cols[0]), "Q4 cols {q4_cols:?}");
+        assert!(pipe_cols.iter().all(|&c| c == pipe_cols[0]), "pipe cols {pipe_cols:?}");
+        assert!(
+            plain.iter().any(|l| l.contains("Generic 30B-A3B MoE")),
+            "long model name should be present"
+        );
+        assert!(
+            plain[0].contains("[GPU (Tight)]"),
+            "wide verdict badge should be present"
+        );
     }
 
     use crate::date::SimpleDate;

@@ -14,6 +14,7 @@
     },
     {
       "name": "Llama 3.1 8B",
+      "featured": true,
       "size_label": "8B",
       "q4_weights_gb": 4.9,
       "q8_weights_gb": 8.5,
@@ -32,6 +33,7 @@
     },
     {
       "name": "Qwen 2.5 14B",
+      "featured": true,
       "size_label": "14B",
       "q4_weights_gb": 9.0,
       "q8_weights_gb": 15.7,
@@ -50,6 +52,7 @@
     },
     {
       "name": "Qwen3 30B-A3B",
+      "featured": true,
       "size_label": "30B-A3B",
       "q4_weights_gb": 18.6,
       "q8_weights_gb": 32.0,
@@ -90,6 +93,7 @@
     },
     {
       "name": "Qwen3 32B",
+      "featured": true,
       "size_label": "32B",
       "q4_weights_gb": 20.0,
       "q8_weights_gb": 34.9,
@@ -108,6 +112,7 @@
     },
     {
       "name": "Llama 3.3 70B",
+      "featured": true,
       "size_label": "70B",
       "q4_weights_gb": 42.5,
       "q8_weights_gb": 75.0,

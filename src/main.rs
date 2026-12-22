@@ -13,7 +13,7 @@ use capabilities::{
     evaluate_capabilities_with_catalog, load_catalog, update_models_catalog,
 };
 use date::SimpleDate;
-use display::{render_classic, render_gaming, render_json};
+use display::{render_classic_with_options, render_gaming_with_options, render_json};
 use lifecycle::evaluate_lifecycle;
 use probe::probe_system;
 
@@ -24,6 +24,7 @@ fn print_help() {
          OPTIONS:\n    \
              -v, --verbose             Show per-component lifecycle estimates\n    \
              -C, --caps                Show gaming & local AI/LLM hardware capabilities\n    \
+             --all-models              Show every model tier in the HUD (default shows featured tiers)\n    \
              -x, --context <TOKENS>    Context length for LLM fit estimates (e.g. 8k, 32k, 16384) [default: 8k]. Enables --caps\n    \
              --unified-memory-pct <N>  Apple Silicon AI memory budget (1-100, default 70). Enables --caps\n    \
              --models <PATH>           Load a custom models.json catalog\n    \
@@ -72,6 +73,7 @@ fn main() {
     let mut classic = false;
     let mut roast = false;
     let mut caps_flag = false;
+    let mut all_models = false;
     let mut context_len: u32 = 8192;
     let mut memory_pct = None;
     let mut models_path: Option<PathBuf> = None;
@@ -86,6 +88,7 @@ fn main() {
             "-c" | "--classic" => classic = true,
             "--roast" => roast = true,
             "-C" | "--caps" | "--capabilities" => caps_flag = true,
+            "--all-models" => all_models = true,
             "--update-models" => update_models = true,
             "--models" => {
                 let Some(val) = args.next() else {
@@ -203,9 +206,31 @@ fn main() {
     if json {
         println!("{}", render_json(&hw, &report, caps.as_ref()));
     } else if classic {
-        print!("{}", render_classic(&hw, &report, caps.as_ref(), no_color, verbose, roast));
+        print!(
+            "{}",
+            render_classic_with_options(
+                &hw,
+                &report,
+                caps.as_ref(),
+                no_color,
+                verbose,
+                roast,
+                all_models
+            )
+        );
     } else {
-        print!("{}", render_gaming(&hw, &report, caps.as_ref(), no_color, verbose, roast));
+        print!(
+            "{}",
+            render_gaming_with_options(
+                &hw,
+                &report,
+                caps.as_ref(),
+                no_color,
+                verbose,
+                roast,
+                all_models
+            )
+        );
     }
 }
 

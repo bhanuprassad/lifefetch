@@ -26,6 +26,7 @@ pub struct ModelFit {
     pub tok_s_min: Option<f64>,
     pub tok_s_max: Option<f64>,
     pub speed_tier: Option<String>,
+    pub featured: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -285,6 +286,7 @@ pub struct ModelSpec {
     pub layers: u32,
     pub kv_heads: u32,
     pub head_dim: u32,
+    pub featured: bool,
 }
 
 impl ModelSpec {
@@ -642,6 +644,18 @@ fn optional_f64(
     }
 }
 
+fn optional_bool(
+    obj: &[(String, JsonValue)],
+    key: &str,
+    context: &str,
+) -> Result<Option<bool>, String> {
+    match field(obj, key) {
+        Some(JsonValue::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("{}.{} must be a boolean", context, key)),
+        None => Ok(None),
+    }
+}
+
 fn required_u32(obj: &[(String, JsonValue)], key: &str, context: &str) -> Result<u32, String> {
     match field(obj, key) {
         Some(JsonValue::Number(n))
@@ -707,6 +721,7 @@ pub fn parse_catalog(json: &str) -> Result<ModelCatalog, String> {
         let layers = required_u32(mobj, "layers", &context)?;
         let kv_heads = required_u32(mobj, "kv_heads", &context)?;
         let head_dim = required_u32(mobj, "head_dim", &context)?;
+        let featured = optional_bool(mobj, "featured", &context)?.unwrap_or(false);
         models.push(ModelSpec {
             name,
             size_label,
@@ -717,6 +732,7 @@ pub fn parse_catalog(json: &str) -> Result<ModelCatalog, String> {
             layers,
             kv_heads,
             head_dim,
+            featured,
         });
     }
 
@@ -1004,7 +1020,13 @@ fn estimate_speed(
             let raw_bw = frac_vram * gpu_bandwidth_gb_s(p)
                 + frac_cpu * cpu_bandwidth_gb_s(cpu_model);
             // Offloaded layers cross PCIe every token; penalize more when more spills to CPU.
-            let pcie_penalty = 0.55 + 0.25 * frac_vram;
+            let mut pcie_penalty = 0.55 + 0.25 * frac_vram;
+            let is_moe = active_weights_gb < weights_gb * 0.98;
+            if is_moe && frac_vram > 0.0 && frac_cpu > 0.0 {
+                // Routed experts span layers, so spilled MoE weights pay extra host-RAM/PCIe cost.
+                let moe_spill_penalty = (1.0 - 1.05 * frac_cpu).max(0.50);
+                pcie_penalty *= moe_spill_penalty;
+            }
             let eff_min = 0.40 + (0.60 - 0.40) * frac_vram;
             let eff_max = 0.65 + (0.80 - 0.65) * frac_vram;
             (raw_bw * pcie_penalty, eff_min, eff_max)
@@ -1142,6 +1164,7 @@ fn evaluate_model_fits(
                     tok_s_min,
                     tok_s_max,
                     speed_tier,
+                    featured: spec.featured,
                 });
             } else {
                 let total_gb = weights_gb + kv_gb + BASE_OVERHEAD_GB;
@@ -1172,6 +1195,7 @@ fn evaluate_model_fits(
                     tok_s_min,
                     tok_s_max,
                     speed_tier,
+                    featured: spec.featured,
                 });
             }
         }
@@ -1955,6 +1979,26 @@ mod tests {
     }
 
     #[test]
+    fn moe_hybrid_offload_penalizes_spilled_experts() {
+        // Qwen3 30B-A3B Q8 is 32.0 GiB of weights + ~1.55 GiB KV/overhead: it spills
+        // from a 24 GiB RTX 3090 onto 32 GiB of system RAM.
+        let caps = evaluate_capabilities(&base_hw(), 8192);
+        let moe = find_fit(&caps, "Qwen3 30B-A3B", "Q8");
+        assert_eq!(moe.verdict, "Hybrid");
+        let lo = moe.tok_s_min.unwrap();
+        let hi = moe.tok_s_max.unwrap();
+        // Without the MoE spill penalty this was ~62-88 tok/s. Spilled experts must
+        // stay clearly below that optimistic range.
+        assert!(lo > 20.0 && lo < 45.0, "unexpected min {lo}");
+        assert!(hi > lo && hi < 58.0, "unexpected max {hi}");
+
+        // Even with the conservative penalty, active-weight speed beats dense 32B Q8.
+        let dense = find_fit(&caps, "Qwen 2.5 32B", "Q8");
+        assert_eq!(dense.verdict, "Hybrid");
+        assert!(hi > dense.tok_s_max.unwrap() * 3.0);
+    }
+
+    #[test]
     fn caps_display_and_json_include_bandwidth_estimates() {
         let hw = base_hw();
         let caps = evaluate_capabilities(&hw, 8192);
@@ -1963,15 +2007,27 @@ mod tests {
         let hud = render_gaming(&hw, &report, Some(&caps), true, false, false);
         assert!(hud.contains("tok/s"));
         assert!(hud.contains("bandwidth-based estimates, not measured benchmarks"));
+        assert!(hud.contains("Showing 5 featured tiers; use --all-models for full catalog"));
+        assert!(hud.contains("Qwen3 30B-A3B"));
+        assert!(!hud.contains("Generic 30B-A3B MoE"));
+
+        let hud_all = crate::display::render_gaming_with_options(
+            &hw, &report, Some(&caps), true, false, false, true,
+        );
+        assert!(hud_all.contains("Generic 30B-A3B MoE"));
+        assert!(!hud_all.contains("Showing 5 featured tiers"));
 
         let classic = crate::display::render_classic(&hw, &report, Some(&caps), true, false, false);
         assert!(classic.contains("tok/s"));
         assert!(classic.contains("bandwidth-based estimates, not measured benchmarks"));
+        assert!(classic.contains("Showing 5 featured tiers; use --all-models for full catalog"));
 
         let json = render_json(&hw, &report, Some(&caps));
         assert!(json.contains("\"tok_s_min\":"));
         assert!(json.contains("\"tok_s_max\":"));
         assert!(json.contains("\"speed_tier\": \"fast\""));
+        assert!(json.contains("\"featured\": true"));
+        assert!(json.contains("\"featured\": false"));
     }
 
     #[test]
@@ -2011,6 +2067,38 @@ mod tests {
         assert_eq!(catalog.models[1].q4_active_weights_gb, 2.1);
         assert_eq!(catalog.models[1].q8_active_weights_gb, 3.6);
         assert_eq!(catalog.models[1].size_label, "30B-A3B");
+        assert!(!catalog.models[0].featured);
+        assert!(!catalog.models[1].featured);
+
+        let featured = valid.replace(
+            r#""name": "Dense 8B","#,
+            r#""name": "Dense 8B", "featured": true,"#,
+        );
+        let catalog = parse_catalog(&featured).unwrap();
+        assert!(catalog.models[0].featured);
+        assert!(!catalog.models[1].featured);
+    }
+
+    #[test]
+    fn embedded_catalog_marks_five_distinct_featured_tiers() {
+        let catalog = embedded_catalog();
+        assert_eq!(catalog.models.len(), 13);
+        let featured: Vec<&str> = catalog
+            .models
+            .iter()
+            .filter(|m| m.featured)
+            .map(|m| m.name.as_str())
+            .collect();
+        assert_eq!(
+            featured,
+            vec![
+                "Llama 3.1 8B",
+                "Qwen 2.5 14B",
+                "Qwen3 30B-A3B",
+                "Qwen3 32B",
+                "Llama 3.3 70B",
+            ]
+        );
     }
 
     #[test]
@@ -2025,6 +2113,7 @@ mod tests {
             r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": -1, "q8_weights_gb": 2, "layers": 1, "kv_heads": 1, "head_dim": 1}]}"#,
             r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "q4_active_weights_gb": 4, "layers": 1, "kv_heads": 1, "head_dim": 1}]}"#,
             r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "layers": 1.5, "kv_heads": 1, "head_dim": 1}]}"#,
+            r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "layers": 1, "kv_heads": 1, "head_dim": 1, "featured": "yes"}]}"#,
             r#"{"schema_version": 1, "models": [{"name": "X", "size_label": "X", "q4_weights_gb": 2, "q8_weights_gb": 3, "layers": 1, "kv_heads": 1, "head_dim": 1},]}"#,
             r#"{"schema_version": 1, "models": [], "note": "bad \q escape"}"#,
         ];
